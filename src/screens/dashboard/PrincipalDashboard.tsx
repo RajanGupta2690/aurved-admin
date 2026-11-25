@@ -84,7 +84,7 @@ const AttendanceChart = React.lazy(() =>
   Promise.resolve({
     default: ({ data }: { data: DashboardData['attendanceTrend'] }) => (
       <div className="bg-white p-6 rounded-lg shadow-card">
-        <h3 className="text-lg font-semibold text-dark mb-4">Attendance Trend</h3>
+        <h3 className="text-lg font-semibold text-dark mb-4">{strings.panel.attendanceTrend}</h3>
         <ResponsiveContainer width="100%" height={300}>
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
@@ -115,7 +115,7 @@ const MarksChart = React.lazy(() =>
   Promise.resolve({
     default: ({ data }: { data: DashboardData['marksDistribution'] }) => (
       <div className="bg-white p-6 rounded-lg shadow-card">
-        <h3 className="text-lg font-semibold text-dark mb-4">Marks Distribution</h3>
+        <h3 className="text-lg font-semibold text-dark mb-4">{strings.panel.marksDistribution}</h3>
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
@@ -139,7 +139,7 @@ const FeeChart = React.lazy(() =>
       const COLORS = [colors.success, colors.warning, colors.danger];
       return (
         <div className="bg-white p-6 rounded-lg shadow-card">
-          <h3 className="text-lg font-semibold text-dark mb-4">Fee Collection</h3>
+          <h3 className="text-lg font-semibold text-dark mb-4">{strings.panel.feeCollection}</h3>
           <ResponsiveContainer width="100%" height={300}>
             <PieChart>
               <Pie
@@ -269,19 +269,19 @@ export const PrincipalDashboard: React.FC = () => {
             onClick={() => handleQuickAction('view-students')}
           />
           <MetricCard
-            label="Attendance %"
+            label={strings.stats.attendancePercentage}
             value={`${dashboardData.metrics.attendancePercentage}%`}
             icon={<Percent size={24} />}
             trend={2}
           />
           <MetricCard
-            label="Average Marks"
+            label={strings.stats.averageMarks}
             value={dashboardData.metrics.averageMarks}
             icon={<TrendingUp size={24} />}
             trend={3}
           />
           <MetricCard
-            label="Fees Collected"
+            label={strings.stats.feesCollected}
             value={`₹${(dashboardData.metrics.feesCollected / 100000).toFixed(1)}L`}
             icon={<BookOpen size={24} />}
             trend={8}
@@ -290,7 +290,7 @@ export const PrincipalDashboard: React.FC = () => {
 
         {/* Quick Actions */}
         <section className="mb-10 animate-slide-up">
-          <h2 className="text-2xl font-bold text-dark mb-4">Quick Actions</h2>
+          <h2 className="text-2xl font-bold text-dark mb-4">{strings.panel.quickActions}</h2>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <Button
               variant="primary"

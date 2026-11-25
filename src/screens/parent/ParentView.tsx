@@ -64,7 +64,7 @@ const PerformanceChart = React.lazy(() =>
   Promise.resolve({
     default: ({ data }: { data: Array<{ term: string; average: number }> }) => (
       <div className="bg-white p-6 rounded-lg shadow-card">
-        <h3 className="text-lg font-semibold text-dark mb-4">Performance Trend</h3>
+        <h3 className="text-lg font-semibold text-dark mb-4">{strings.panel.performanceTrend}</h3>
         <ResponsiveContainer width="100%" height={300}>
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
@@ -89,7 +89,7 @@ const SubjectChart = React.lazy(() =>
   Promise.resolve({
     default: ({ data }: { data: StudentMark[] }) => (
       <div className="bg-white p-6 rounded-lg shadow-card">
-        <h3 className="text-lg font-semibold text-dark mb-4">Subject-wise Performance</h3>
+        <h3 className="text-lg font-semibold text-dark mb-4">{strings.panel.subjectWisePerformance}</h3>
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
@@ -178,7 +178,7 @@ export const ParentView: React.FC<{ studentId?: string }> = ({ studentId = '1' }
                 <User size={32} className="text-copper" />
               </div>
               <div>
-                <h1 className="text-3xl font-bold text-dark">Your Child's Progress</h1>
+                <h1 className="text-3xl font-bold text-dark">{strings.panel.yourChildsProgress}</h1>
                 <p className="text-sm text-charcoal-600">
                   {data.studentName} • {data.class} {data.section}
                 </p>
@@ -235,7 +235,7 @@ export const ParentView: React.FC<{ studentId?: string }> = ({ studentId = '1' }
 
         <section className="bg-white rounded-lg shadow-card mb-8 overflow-hidden">
           <div className="p-6 border-b border-warm-200">
-            <h2 className="text-xl font-bold text-dark">Current Subject Marks</h2>
+            <h2 className="text-xl font-bold text-dark">{strings.panel.currentSubjectMarks}</h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -275,7 +275,7 @@ export const ParentView: React.FC<{ studentId?: string }> = ({ studentId = '1' }
         <section className="bg-white rounded-lg shadow-card p-6">
           <h2 className="text-xl font-bold text-dark mb-4 flex items-center gap-2">
             <Bell size={24} className="text-copper" />
-            Recent Updates
+            {strings.panel.recentUpdates}
           </h2>
           <div className="space-y-3">
             {data.notifications.map((notification) => (

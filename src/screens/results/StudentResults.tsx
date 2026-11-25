@@ -67,7 +67,7 @@ const ComparisonChart = React.lazy(() =>
   Promise.resolve({
     default: ({ data }: { data: StudentMark[] }) => (
       <div className="bg-white p-6 rounded-lg shadow-card">
-        <h3 className="text-lg font-semibold text-dark mb-4">Marks vs Class Average</h3>
+        <h3 className="text-lg font-semibold text-dark mb-4">{strings.panel.marksVsClassAverage}</h3>
         <ResponsiveContainer width="100%" height={300}>
           <BarChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
@@ -88,7 +88,7 @@ const PerformanceTrendChart = React.lazy(() =>
   Promise.resolve({
     default: ({ data }: { data: Array<{ term: string; average: number }> }) => (
       <div className="bg-white p-6 rounded-lg shadow-card">
-        <h3 className="text-lg font-semibold text-dark mb-4">Performance Trend</h3>
+        <h3 className="text-lg font-semibold text-dark mb-4">{strings.panel.performanceTrend}</h3>
         <ResponsiveContainer width="100%" height={300}>
           <LineChart data={data}>
             <CartesianGrid strokeDasharray="3 3" stroke="#e7e5e4" />
@@ -228,7 +228,7 @@ export const StudentResults: React.FC<{ studentId?: string }> = ({ studentId = '
         {/* Marks Table */}
         <section className="bg-white rounded-lg shadow-card mb-8 overflow-hidden animate-slide-up">
           <div className="p-6 border-b border-warm-200">
-            <h2 className="text-xl font-bold text-dark">Subject-wise Marks</h2>
+            <h2 className="text-xl font-bold text-dark">{strings.panel.subjectWiseMarks}</h2>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -273,7 +273,7 @@ export const StudentResults: React.FC<{ studentId?: string }> = ({ studentId = '
 
         {/* Percentile View */}
         <section className="bg-white rounded-lg shadow-card p-6 mb-8">
-          <h2 className="text-xl font-bold text-dark mb-4">Performance Percentile</h2>
+          <h2 className="text-xl font-bold text-dark mb-4">{strings.panel.performancePercentile}</h2>
           <div className="space-y-4">
             {results.marks.map((mark) => {
               const percentile = Math.min(100, Math.round((mark.marks / 100) * 100));

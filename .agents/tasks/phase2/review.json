@@ -1,0 +1,46 @@
+{
+  "verdict": "CHANGES_REQUESTED",
+  "findings": [
+    {
+      "id": "hardcoded-metric-labels",
+      "severity": "blocker",
+      "title": "Hardcoded Metric Card Labels in PrincipalDashboard",
+      "file": "src/screens/dashboard/PrincipalDashboard.tsx",
+      "lines": [272, 278, 284],
+      "issue": "Metric card labels use hardcoded strings: 'Attendance %', 'Average Marks', 'Fees Collected' instead of referencing strings.en.ts",
+      "consequence": "String consistency broken; translation support unavailable",
+      "fix": "Add these strings to strings.stats or strings.common in src/strings/en.ts and reference them in MetricCard props"
+    },
+    {
+      "id": "hardcoded-page-headers",
+      "severity": "blocker",
+      "title": "Hardcoded Page Headers in MarksEntry",
+      "file": "src/screens/marks/MarksEntry.tsx",
+      "lines": [245, 246, 265],
+      "issue": "Page title 'Record Student Marks', subtitle 'Enter marks for students and submit', and section title 'Add Marks Entry' are hardcoded",
+      "consequence": "Not translatable; breaks string management consistency",
+      "fix": "Add strings to strings.navigation and strings.forms namespaces and reference them"
+    },
+    {
+      "id": "hardcoded-chart-titles",
+      "severity": "blocker",
+      "title": "Hardcoded Chart Section Titles Across Multiple Screens",
+      "file": "src/screens/dashboard/PrincipalDashboard.tsx, src/screens/results/StudentResults.tsx, src/screens/parent/ParentView.tsx",
+      "lines": [87, 105, 118, 128, 142, 70, 91, 67, 92],
+      "issue": "Chart titles like 'Attendance Trend', 'Marks Distribution', 'Fee Collection', 'Performance Trend', 'Marks vs Class Average' are hardcoded",
+      "consequence": "Not translatable; prevents multi-language support",
+      "fix": "Create strings.charts namespace and add all chart titles; reference them in components"
+    },
+    {
+      "id": "hardcoded-notification-label",
+      "severity": "blocker",
+      "title": "Hardcoded 'Recent Updates' Label in ParentView",
+      "file": "src/screens/parent/ParentView.tsx",
+      "lines": [276],
+      "issue": "'Recent Updates' notification panel title is hardcoded",
+      "consequence": "Not translatable",
+      "fix": "Add to strings.panel.recentUpdates or strings.common and reference it"
+    }
+  ],
+  "reviewDoc": "/Users/appsmartz/IdeaProjects/aurved-admin/.agents/tasks/phase2/review.md"
+}

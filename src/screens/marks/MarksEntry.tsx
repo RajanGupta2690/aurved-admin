@@ -242,8 +242,8 @@ export const MarksEntry: React.FC = () => {
       {/* Header */}
       <div className="bg-white border-b border-warm-200 sticky top-0 z-10 shadow-sm">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <h1 className="text-3xl font-bold text-dark">Record Student Marks</h1>
-          <p className="text-sm text-charcoal-600 mt-1">Enter marks for students and submit</p>
+          <h1 className="text-3xl font-bold text-dark">{strings.panel.recordStudentMarks}</h1>
+          <p className="text-sm text-charcoal-600 mt-1">{strings.navigation.recordMarksDescription}</p>
         </div>
       </div>
 
@@ -262,7 +262,7 @@ export const MarksEntry: React.FC = () => {
 
         {/* Form Section */}
         <section className="bg-white rounded-lg shadow-card p-8 mb-8 animate-fade-in">
-          <h2 className="text-2xl font-bold text-dark mb-6">Add Marks Entry</h2>
+          <h2 className="text-2xl font-bold text-dark mb-6">{strings.panel.addMarksEntry}</h2>
 
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">

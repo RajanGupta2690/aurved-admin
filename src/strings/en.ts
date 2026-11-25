@@ -174,6 +174,9 @@ export const strings = {
     support: 'Support',
     helpCentre: 'Help centre',
     profileAndPreferences: 'Profile and preferences',
+    
+    // Page descriptions
+    recordMarksDescription: 'Enter marks for students and submit',
   },
 
   validation: {
@@ -382,6 +385,11 @@ export const strings = {
     withSignInAccount: 'With sign-in account',
     needsAttention: 'Need attention',
     
+    // Dashboard metric cards
+    attendancePercentage: 'Attendance %',
+    averageMarks: 'Average Marks',
+    feesCollected: 'Fees Collected',
+    
     // Status-based metrics
     onProbation: 'On probation',
     onLeave: 'On leave',
@@ -406,6 +414,24 @@ export const strings = {
     // Overview panels
     staffStructure: 'Staff Structure',
     academicStructure: 'Academic Structure',
+    
+    // Chart section titles
+    attendanceTrend: 'Attendance Trend',
+    marksDistribution: 'Marks Distribution',
+    feeCollection: 'Fee Collection',
+    marksVsClassAverage: 'Marks vs Class Average',
+    performanceTrend: 'Performance Trend',
+    subjectWisePerformance: 'Subject-wise Performance',
+    
+    // Page and form headers
+    recordStudentMarks: 'Record Student Marks',
+    addMarksEntry: 'Add Marks Entry',
+    recentUpdates: 'Recent Updates',
+    quickActions: 'Quick Actions',
+    yourChildsProgress: "Your Child's Progress",
+    currentSubjectMarks: 'Current Subject Marks',
+    subjectWiseMarks: 'Subject-wise Marks',
+    performancePercentile: 'Performance Percentile',
     
     // Empty states
     nothingYet: 'Nothing yet',
