@@ -17,7 +17,6 @@ import type {
 import type {
   IClassService,
   Class,
-  Section,
   ClassFilter,
 } from './classes';
 import type {
