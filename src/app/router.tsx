@@ -22,6 +22,45 @@ function children(scope: 'inst' | 'org'): RouteObject[] {
 export const router = createBrowserRouter(
   [
     { path: '/', element: <RootRedirect />, errorElement: <ErrorPage /> },
+    // Authentication routes
+    {
+      path: '/auth/login',
+      lazy: async () => ({ Component: (await import('../features/auth/pages/LoginPage')).default }),
+      errorElement: <ErrorPage />,
+    },
+    {
+      path: '/auth/signup',
+      lazy: async () => ({ Component: (await import('../features/auth/pages/SignupPage')).default }),
+      errorElement: <ErrorPage />,
+    },
+    {
+      path: '/auth/forgot-password',
+      lazy: async () => ({ Component: (await import('../features/auth/pages/PasswordResetPage')).default }),
+      errorElement: <ErrorPage />,
+    },
+    {
+      path: '/auth/reset-password',
+      lazy: async () => ({ Component: (await import('../features/auth/pages/PasswordResetPage')).default }),
+      errorElement: <ErrorPage />,
+    },
+    // User settings and profile routes
+    {
+      path: '/profile',
+      lazy: async () => ({ Component: (await import('../features/auth/pages/ProfilePage')).default }),
+      errorElement: <ErrorPage />,
+    },
+    {
+      path: '/settings',
+      lazy: async () => ({ Component: (await import('../features/auth/pages/SettingsPage')).default }),
+      errorElement: <ErrorPage />,
+    },
+    // Access denied
+    {
+      path: '/access-denied',
+      lazy: async () => ({ Component: (await import('../features/auth/pages/AccessDeniedPage')).default }),
+      errorElement: <ErrorPage />,
+    },
+    // Institution portal routes
     {
       path: '/inst/:instId',
       element: (

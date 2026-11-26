@@ -1,56 +1,58 @@
 {
-  "verdict": "APPROVED",
+  "verdict": "CHANGES_REQUESTED",
   "findings": [
     {
-      "id": "hardcoded-metric-labels",
+      "id": "hardcoded-teacher-panel-labels",
       "severity": "blocker",
-      "title": "Hardcoded Metric Card Labels in PrincipalDashboard",
-      "file": "src/screens/dashboard/PrincipalDashboard.tsx",
-      "lines": [272, 278, 284],
-      "issue": "Metric card labels use hardcoded strings: 'Attendance %', 'Average Marks', 'Fees Collected' instead of referencing strings.en.ts",
-      "consequence": "String consistency broken; translation support unavailable",
-      "fix": "Add these strings to strings.stats or strings.common in src/strings/en.ts and reference them in MetricCard props",
-      "status": "RESOLVED",
-      "resolvedBy": "Added strings.stats.attendancePercentage, averageMarks, feesCollected; updated PrincipalDashboard to reference them"
+      "title": "Hardcoded UI Labels in TeacherPanel",
+      "file": "src/screens/teacher/TeacherPanel.tsx",
+      "lines": [67, 75, 83, 91, 99, 122, 142, 143, 199, 204],
+      "issue": "Multiple metric cards, section headers, and table column labels use hardcoded strings: 'Teacher Panel', 'Classes Today', 'Students Marked', 'Marks Entered', 'Assigned Classes', 'Attendance -', 'Roll No.', 'Student Name', 'Class Teacher', 'Principal'",
+      "consequence": "Labels are not translatable; breaks string consistency and prevents multi-language support",
+      "fix": "Add these labels to strings.en.ts (strings.stats.classesToday, strings.stats.studentsMarked, strings.stats.marksEntered, strings.panel.assignedClasses, strings.tables.rollNo, strings.tables.studentName, etc.) and reference them in component JSX"
     },
     {
-      "id": "hardcoded-page-headers",
+      "id": "hardcoded-report-card-labels",
       "severity": "blocker",
-      "title": "Hardcoded Page Headers in MarksEntry",
-      "file": "src/screens/marks/MarksEntry.tsx",
-      "lines": [245, 246, 265],
-      "issue": "Page title 'Record Student Marks', subtitle 'Enter marks for students and submit', and section title 'Add Marks Entry' are hardcoded",
-      "consequence": "Not translatable; breaks string management consistency",
-      "fix": "Add strings to strings.navigation and strings.forms namespaces and reference them",
-      "status": "RESOLVED",
-      "resolvedBy": "Added strings.panel.recordStudentMarks, addMarksEntry; strings.navigation.recordMarksDescription; updated MarksEntry to reference them"
+      "title": "Hardcoded Report Card Labels and Headers",
+      "file": "src/screens/report-card/ReportCard.tsx",
+      "lines": [107, 113, 117, 123, 127, 135, 140, 141, 142, 169, 173, 177, 184, 188, 199, 204, 208],
+      "issue": "Report card uses 17 hardcoded labels: 'STUDENT REPORT CARD', 'Student Name', 'Class', 'Roll Number', 'Position', 'Academic Performance', 'Subject', 'Marks', 'Grade', 'Days Present', 'Total Days', 'Attendance %', 'Overall Grade', 'Class Position', 'Class Teacher', 'Principal', 'Parent/Guardian'",
+      "consequence": "Not translatable; reduces maintainability and breaks string management pattern",
+      "fix": "Create string entries for all report card labels in strings.en.ts (strings.panel.reportCardTitle, strings.forms.studentName, strings.tables.subject, etc.) and reference them"
     },
     {
-      "id": "hardcoded-chart-titles",
+      "id": "hardcoded-parent-view-metrics",
       "severity": "blocker",
-      "title": "Hardcoded Chart Section Titles Across Multiple Screens",
-      "file": "src/screens/dashboard/PrincipalDashboard.tsx, src/screens/results/StudentResults.tsx, src/screens/parent/ParentView.tsx",
-      "lines": [87, 105, 118, 128, 142, 70, 91, 67, 92],
-      "issue": "Chart titles like 'Attendance Trend', 'Marks Distribution', 'Fee Collection', 'Performance Trend', 'Marks vs Class Average' are hardcoded",
-      "consequence": "Not translatable; prevents multi-language support",
-      "fix": "Create strings.charts namespace and add all chart titles; reference them in components",
-      "status": "RESOLVED",
-      "resolvedBy": "Created strings.panel namespace with all chart titles: attendanceTrend, marksDistribution, feeCollection, marksVsClassAverage, performanceTrend, subjectWisePerformance; updated all components"
-    },
-    {
-      "id": "hardcoded-notification-label",
-      "severity": "blocker",
-      "title": "Hardcoded 'Recent Updates' Label in ParentView",
+      "title": "Hardcoded Metric Labels in ParentView",
       "file": "src/screens/parent/ParentView.tsx",
-      "lines": [276],
-      "issue": "'Recent Updates' notification panel title is hardcoded",
+      "lines": [203, 211, 219, 227],
+      "issue": "Performance metric cards use hardcoded labels: 'Average Marks', 'Overall Grade', 'Attendance', 'Class Position'",
+      "consequence": "Not translatable; inconsistent string management",
+      "fix": "Add these to strings.stats (strings.stats.averageMarks already exists; add others) and reference them"
+    },
+    {
+      "id": "hardcoded-student-results-metrics",
+      "severity": "blocker",
+      "title": "Hardcoded Metric Labels in StudentResults",
+      "file": "src/screens/results/StudentResults.tsx",
+      "lines": [195, 203, 211, 220],
+      "issue": "Performance metric cards use same hardcoded labels: 'Average Marks', 'Overall Grade', 'Attendance', 'Class Position'",
+      "consequence": "Not translatable; inconsistent string management",
+      "fix": "Reference strings.stats entries (averageMarks, overall grade, attendance, classPosition) instead of hardcoding"
+    },
+    {
+      "id": "hardcoded-marks-entry-section",
+      "severity": "blocker",
+      "title": "Hardcoded Section Header in MarksEntry",
+      "file": "src/screens/marks/MarksEntry.tsx",
+      "lines": [408],
+      "issue": "Section header 'Entered Marks' is hardcoded",
       "consequence": "Not translatable",
-      "fix": "Add to strings.panel.recentUpdates or strings.common and reference it",
-      "status": "RESOLVED",
-      "resolvedBy": "Added strings.panel.recentUpdates; updated ParentView to reference it"
+      "fix": "Add strings.panel.enteredMarks and reference it"
     }
   ],
   "reviewDoc": "/Users/appsmartz/IdeaProjects/aurved-admin/.agents/tasks/phase2/review.md",
-  "approvalDate": "2024-11-25",
-  "approvalNotes": "All blocker findings have been resolved. All hardcoded strings replaced with entries from strings.en.ts. String management is now consistent across all screens, enabling full translation support. Build verified, linting passed, components updated."
+  "reviewDate": "2024-01-10",
+  "reviewerNotes": "Phase 2 UI implementation is functionally complete and visually professional. All 6 screens built, service layer ready, accessibility and performance good. However, string management is incomplete: 36+ UI labels remain hardcoded across TeacherPanel (10), ReportCard (17), ParentView (4), StudentResults (4), and MarksEntry (1). This violates the requirement for all UI text to come from strings.en.ts and prevents translation support. Findings are straightforward string additions with no architectural changes needed."
 }
