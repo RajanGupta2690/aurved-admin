@@ -254,6 +254,8 @@ export interface HistoryEntry {
   byName: string;
   summary: string;
   reason?: string;
+  action?: string;
+  resource?: string;
 }
 
 // ---------- Access governance

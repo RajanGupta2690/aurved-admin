@@ -1,5 +1,6 @@
 import { actionsOf, MODULES } from '../features/registry';
 import { matchesAny } from './match';
+import { RECORD_MODULES } from '../records/registry';
 import type { Action } from './match';
 
 /** One row of the permission builder: a feature and the actions a role can have on it. */
@@ -15,6 +16,11 @@ export function permissionRows(): PermRow[] {
   return MODULES.flatMap((module) =>
     module.features.map((feature) => ({ moduleKey: module.key, moduleLabel: module.label, featureKey: feature.key, featureLabel: feature.label, actions: actionsOf(feature) })),
   );
+}
+
+export function institutionPermissionRows(): PermRow[] {
+  const organizationModules = new Set(['org', ...RECORD_MODULES.filter((module) => module.scope === 'org').map((module) => module.key)]);
+  return permissionRows().filter(({ moduleKey }) => !organizationModules.has(moduleKey));
 }
 
 export type CellState = 'none' | 'allow' | 'deny';

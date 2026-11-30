@@ -4,7 +4,7 @@ import { Check, Minus, X } from 'lucide-react';
 import { useStore } from '../../../core/api/persistedStore';
 import { accessStore } from '../../../core/api/stores';
 import { usePortal } from '../../../core/context/portalContext';
-import { cellKey, matrixCounts, matrixOf, patternsFrom, permissionRows } from '../../../core/access/matrix';
+import { cellKey, institutionPermissionRows, matrixCounts, matrixOf, patternsFrom, permissionRows } from '../../../core/access/matrix';
 import type { CellState, Matrix } from '../../../core/access/matrix';
 import { ACTIONS } from '../../../core/access/match';
 import type { Action } from '../../../core/access/match';
@@ -27,14 +27,14 @@ export default function RoleBuilderPage() {
   const { id } = useParams();
   const [params] = useSearchParams();
   const { roles } = useStore(accessStore);
-  const { org, path } = usePortal();
+  const { org, inst, path } = usePortal();
   const isNew = id === 'new';
-  const role = isNew ? undefined : roles.find((item) => item.id === id);
-  const source = isNew ? roles.find((item) => item.id === params.get('from')) : undefined;
+  const visibleRoles = rolesOf(roles, org.id, true, inst?.id).filter((item) => !inst || item.level === 'inst');
+  const role = isNew ? undefined : visibleRoles.find((item) => item.id === id);
+  const source = isNew ? visibleRoles.find((item) => item.id === params.get('from')) : undefined;
   const template = isNew ? ROLE_TEMPLATES.find((item) => item.id === params.get('template')) : undefined;
-  const visible = role ? rolesOf(roles, org.id, true).some((item) => item.id === role.id) : true;
 
-  if (!isNew && (!role || !visible)) {
+  if (!isNew && !role) {
     return (
       <PageContainer>
         <EmptyState title="Role not found" description="It does not exist, or it belongs to another organization." action={<Link to={path('roles')} className="btn-secondary">Back to roles</Link>} />
@@ -42,11 +42,12 @@ export default function RoleBuilderPage() {
     );
   }
   // Starting again when the role or the starting point changes keeps the form simple.
-  return <Builder key={`${id}:${params.get('from')}:${params.get('template')}`} roleId={role?.id} name={role?.name ?? (source ? `Copy of ${source.name}` : template?.name ?? '')} description={role?.description ?? source?.description ?? template?.description ?? ''} level={role?.level ?? source?.level ?? template?.level ?? 'inst'} permissions={role?.permissions ?? source?.permissions ?? template?.permissions ?? ['home.*', 'help.*', 'profile.*']} system={role?.system ?? false} startedFrom={source?.name ?? template?.name} />;
+  return <Builder key={`${org.id}:${inst?.id}:${id}:${params.get('from')}:${params.get('template')}`} roleId={role?.id} ownerInstId={role?.ownerInstId} name={role?.name ?? (source ? `Copy of ${source.name}` : template?.name ?? '')} description={role?.description ?? source?.description ?? template?.description ?? ''} level={role?.level ?? source?.level ?? template?.level ?? 'inst'} permissions={role?.permissions ?? source?.permissions ?? template?.permissions ?? ['home.*', 'help.*', 'profile.*']} system={role?.system ?? false} startedFrom={source?.name ?? template?.name} />;
 }
 
 interface BuilderProps {
   roleId?: string;
+  ownerInstId?: string;
   name: string;
   description: string;
   level: 'inst' | 'org';
@@ -56,7 +57,7 @@ interface BuilderProps {
 }
 
 function Builder(props: BuilderProps) {
-  const { scope, org, inst, can, path } = usePortal();
+  const { scope, org, inst, can, feature, path } = usePortal();
   const navigate = useNavigate();
   const apply = useApply();
   const [name, setName] = useState(props.name);
@@ -65,12 +66,14 @@ function Builder(props: BuilderProps) {
   const [matrix, setMatrix] = useState<Matrix>(() => matrixOf(props.permissions));
   const [error, setError] = useState('');
   const [nameError, setNameError] = useState('');
-  const readOnly = props.system || !can(props.roleId ? 'access.roles.edit' : 'access.roles.create').allowed;
+  const managedElsewhere = props.roleId && (inst ? !props.ownerInstId && !org.implicit : !!props.ownerInstId);
+  const readOnly = props.system || !!managedElsewhere || !can(props.roleId ? 'access.roles.edit' : 'access.roles.create').allowed;
 
-  const rows = permissionRows();
+  const rows = inst ? institutionPermissionRows().filter((row) => feature(row.featureKey).available) : permissionRows();
   const modules = Array.from(new Set(rows.map((row) => row.moduleKey)));
   const actions = ACTIONS.filter((action) => rows.some((row) => row.actions.includes(action)));
-  const counts = matrixCounts(matrix);
+  const visibleCells = rows.flatMap((row) => row.actions.map((action) => cellKey(row.featureKey, action)));
+  const counts = matrixCounts(Object.fromEntries(visibleCells.map((key) => [key, matrix[key] ?? 'none'])));
 
   const setCells = (keys: string[], state: CellState) => setMatrix((previous) => ({ ...previous, ...Object.fromEntries(keys.map((key) => [key, state])) }));
   const rowKeys = (featureKey: string) => (rows.find((row) => row.featureKey === featureKey)?.actions ?? []).map((action) => cellKey(featureKey, action));
@@ -79,14 +82,17 @@ function Builder(props: BuilderProps) {
 
   // The menu that the role would show, from the same rules the real menu uses.
   const uniqueMenu = Array.from(
-    new Set(ROUTES.filter((def) => def.nav && matrix[cellKey(def.feature, 'view')] === 'allow' && (level === 'org' ? def.scope !== 'inst' : def.scope !== 'org')).map((def) => def.title)),
+    new Set(ROUTES.filter((def) => def.nav && feature(def.feature).available && matrix[cellKey(def.feature, 'view')] === 'allow' && (level === 'org' ? def.scope !== 'inst' : def.scope !== 'org')).map((def) => def.title)),
   );
 
   const save = () => {
     setNameError(name.trim().length < 3 ? 'Give the role a name of at least 3 characters.' : '');
     if (name.trim().length < 3) return;
-    const permissions = patternsFrom(matrix);
-    const result = apply((snap, now, actor) => saveRole(snap, { id: props.roleId, name, description, level, permissions, ownerOrgId: org.id }, actor, now), props.roleId ? 'Role saved.' : 'Role created.');
+    const keys = props.roleId ? Object.keys(matrix) : visibleCells;
+    const permissions = inst
+      ? keys.flatMap((key) => matrix[key] === 'allow' ? [key] : matrix[key] === 'deny' ? [`!${key}`] : [])
+      : patternsFrom(matrix);
+    const result = apply((snap, now, actor) => saveRole(snap, { id: props.roleId, name, description, level, permissions, ownerOrgId: org.id, ownerInstId: inst?.id }, actor, now), props.roleId ? 'Role saved.' : 'Role created.');
     if (result.ok) navigate(path('roles'));
     else setError(result.error);
   };
@@ -120,7 +126,7 @@ function Builder(props: BuilderProps) {
       )}
       {!props.system && readOnly && (
         <Alert tone="info" className="mb-4">
-          Your role may read this but not change it.
+          {managedElsewhere ? 'Edit this role in the portal that owns it.' : 'Your role has read-only access.'}
         </Alert>
       )}
       {error && (
@@ -158,7 +164,7 @@ function Builder(props: BuilderProps) {
         </Card>
       </div>
 
-      <Card title="Permissions" description="Press a cell to cycle: not given, allowed, denied. A deny beats every allow, also from other roles." padded={false}>
+      <Card title="Permissions" description="Press a cell to cycle through its access states. A deny takes precedence over every allow." padded={false} actions={!readOnly && inst ? <Button size="sm" onClick={() => setCells(visibleCells.filter((key) => can(key).allowed), 'allow')}>Allow all assignable actions</Button> : undefined}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <caption className="sr-only">Permissions by feature and action</caption>

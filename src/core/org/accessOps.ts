@@ -2,7 +2,7 @@ import { evaluate } from '../access/engine';
 import type { Place, RoleDef, RoleScope } from '../access/engine';
 import { allowedKeys } from '../access/matrix';
 import { matchesAny } from '../access/match';
-import { effectiveConfig, OPEN_CONFIG } from '../features/effective';
+import { effectiveConfig, OPEN_CONFIG, organizationFeatureConfig } from '../features/effective';
 import { allFeatureKeys, getFeature, getModuleOf, MODULES } from '../features/registry';
 import { resolveFeature } from '../features/resolve';
 import type { FeatureConfig, PolicyMode } from '../features/resolve';
@@ -120,7 +120,7 @@ export function configProblems(snap: Snapshot, institutions: Institution[]): str
       const module = getModuleOf(key);
       if (!feature || !module) continue;
       const policy = effective.policy[key] ?? effective.policy[module.key];
-      const result = resolveFeature(effective, inst.profile, key);
+      const result = resolveFeature({ ...effective, platformHidden: undefined }, inst.profile, key);
       if (result.reason === 'not_applicable' || result.reason === 'unknown_feature') continue;
       if (feature.required && policy === 'locked_off') return `"${feature.label}" is needed by the platform and cannot be locked off.`;
       if (policy === 'mandatory' && !result.available) return `"${feature.label}" is required, but it cannot work in ${inst.shortName}. ${result.detail ?? ''}`.trim();
@@ -178,19 +178,21 @@ export function revertConfig(snap: Snapshot, changeId: string, actor: Actor, now
   if (!change) return fail('This change does not exist.');
   if (reason.trim().length < 3) return fail('Write a reason.');
   const current = configOf(snap, change.targetId);
-  if (JSON.stringify(current) === JSON.stringify(change.before)) return fail('The configuration is already like that.');
+  const previous = clone(change.before);
+  const restored = { ...current, policy: previous.policy, local: previous.local };
+  if (JSON.stringify(current) === JSON.stringify(restored)) return fail('The configuration is already like that.');
   const affected =
     change.targetKind === 'institution'
       ? snap.orgs.institutions.filter((inst) => inst.id === change.targetId)
       : snap.orgs.institutions.filter((inst) => inst.orgId === change.targetId && !isExternal(inst));
   if (affected.length === 0) return fail('The institution no longer exists.');
-  const trial: Snapshot = { ...snap, features: { ...snap.features, [change.targetId]: clone(change.before) } };
+  const trial: Snapshot = { ...snap, features: { ...snap.features, [change.targetId]: restored } };
   const problem = configProblems(trial, affected);
   if (problem) return fail(`It cannot go back: ${problem}`);
   const label = change.targetKind === 'institution' ? instOf(snap, change.targetId)?.shortName ?? change.targetId : orgOf(snap, change.targetId)?.name ?? change.targetId;
   return {
     ok: true,
-    snap: saveConfig(snap, { id: change.targetId, kind: change.targetKind, orgId: change.orgId, instId: change.targetKind === 'institution' ? change.targetId : undefined }, clone(change.before), `Went back to the configuration before ${change.id} for ${label}.`, actor, now, reason),
+    snap: saveConfig(snap, { id: change.targetId, kind: change.targetKind, orgId: change.orgId, instId: change.targetKind === 'institution' ? change.targetId : undefined }, restored, `Went back to the configuration before ${change.id} for ${label}.`, actor, now, reason),
   };
 }
 
@@ -221,22 +223,34 @@ export interface RoleDraft {
   level: 'inst' | 'org';
   permissions: string[];
   ownerOrgId: string;
+  ownerInstId?: string;
 }
 
 /** Roles a person can use in an organization: the system roles and the custom roles the organization made. */
-export function rolesOf(roles: RoleDef[], orgId: string, includeArchived = false): RoleDef[] {
-  return roles.filter((role) => (includeArchived || !role.archived) && (!role.ownerOrgId || role.ownerOrgId === orgId));
+export function rolesOf(roles: RoleDef[], orgId: string, includeArchived = false, instId?: string): RoleDef[] {
+  return roles.filter((role) => (includeArchived || !role.archived) && (!role.ownerOrgId || role.ownerOrgId === orgId) && (!instId || !role.ownerInstId || role.ownerInstId === instId));
 }
 
 export function peopleWithRole(snap: Snapshot, roleId: string): string[] {
   return snap.access.personas.filter((person) => person.memberships.some((membership) => membership.roleIds.includes(roleId))).map((person) => person.name);
 }
 
+function mayManageRole(snap: Snapshot, orgId: string, instId: string | undefined, permission: string, actor: Actor, now: string): boolean {
+  const person = snap.access.personas.find((item) => item.id === actor.id);
+  const org = orgOf(snap, orgId);
+  const inst = instId ? instOf(snap, instId) : org?.implicit ? snap.orgs.institutions.find((item) => item.orgId === orgId) : undefined;
+  if (!person || !org || (instId && inst?.orgId !== orgId)) return false;
+  const config = inst ? effectiveFor(snap, inst) : organizationFeatureConfig(snap.features, orgId);
+  const feature = permission.slice(0, permission.lastIndexOf('.'));
+  return resolveFeature(config, inst?.profile ?? null, feature).available
+    && evaluate(person, snap.access.roles, permission, { orgId, instId: inst?.id, external: inst ? isExternal(inst) : undefined }, now.slice(0, 10)).allowed;
+}
+
 /** The first permission the actor does not hold themselves, or null. Nobody can hand out more than they have. */
-export function escalationProblem(snap: Snapshot, actorId: string, permissions: string[], orgId: string): string | null {
+export function escalationProblem(snap: Snapshot, actorId: string, permissions: string[], orgId: string, target?: Place): string | null {
   const actor = snap.access.personas.find((person) => person.id === actorId);
   if (!actor) return 'The person making this change is unknown.';
-  const places: Place[] = [{ orgId }, ...snap.orgs.institutions.filter((inst) => inst.orgId === orgId).map((inst) => ({ orgId, instId: inst.id, external: isExternal(inst) }))];
+  const places: Place[] = target ? [target] : [{ orgId }, ...snap.orgs.institutions.filter((inst) => inst.orgId === orgId).map((inst) => ({ orgId, instId: inst.id, external: isExternal(inst) }))];
   // A role's own denies are respected, so a role that is "everything except organization pages" needs no organization permission.
   const keys = allowedKeys(permissions);
   const missing = keys.find((key) => !places.some((place) => evaluate(actor, snap.access.roles, key, place).allowed));
@@ -256,14 +270,21 @@ export function saveRole(snap: Snapshot, draft: RoleDraft, actor: Actor, now: st
   if (draft.id && !existing) return fail('This role does not exist.');
   if (existing?.system) return fail('System roles cannot be changed. Duplicate the role to make your own.');
   if (existing && existing.ownerOrgId !== draft.ownerOrgId) return fail('This role belongs to another organization.');
-  const clash = rolesOf(snap.access.roles, draft.ownerOrgId, true).find((role) => role.id !== draft.id && role.name.trim().toLowerCase() === name.toLowerCase());
+  const inst = draft.ownerInstId ? instOf(snap, draft.ownerInstId) : undefined;
+  if (draft.ownerInstId && (!inst || inst.orgId !== org.id || draft.level !== 'inst')) return fail('Choose an institution in this organization for this role.');
+  if (existing?.ownerInstId && existing.ownerInstId !== draft.ownerInstId) return fail('This role belongs to another institution.');
+  if (existing && !existing.ownerInstId && inst && !org.implicit) return fail('Edit a shared role from the organization portal.');
+  const roleOwnerInstId = existing ? existing.ownerInstId : inst?.id;
+  const place = inst ? { orgId: org.id, instId: inst.id, external: isExternal(inst) } : !org.implicit ? { orgId: org.id } : undefined;
+  const clash = rolesOf(snap.access.roles, draft.ownerOrgId, true, roleOwnerInstId).find((role) => role.id !== draft.id && role.name.trim().toLowerCase() === name.toLowerCase());
   if (clash) return fail(`A role called "${clash.name}" already exists.`);
-  const problem = escalationProblem(snap, actor.id, draft.permissions, draft.ownerOrgId);
+  const problem = escalationProblem(snap, actor.id, draft.permissions, draft.ownerOrgId, place);
   if (problem) return fail(problem);
+  if (!mayManageRole(snap, org.id, inst?.id, existing ? 'access.roles.edit' : 'access.roles.create', actor, now)) return fail('You cannot manage roles here.');
   if (existing && existing.level !== draft.level && peopleWithRole(snap, existing.id).length > 0) return fail('The level cannot change while people hold the role.');
 
   const id = existing?.id ?? nextId(`role-${slugify(name) || 'custom'}`, snap.access.roles.map((role) => role.id));
-  const role: RoleDef = { ...(existing ?? { system: false }), id, name, description: draft.description.trim(), level: draft.level, permissions: draft.permissions, system: false, ownerOrgId: draft.ownerOrgId };
+  const role: RoleDef = { ...(existing ?? { system: false }), id, name, description: draft.description.trim(), level: draft.level, permissions: draft.permissions, system: false, ownerOrgId: draft.ownerOrgId, ownerInstId: roleOwnerInstId };
   const roles = existing ? snap.access.roles.map((item) => (item.id === id ? role : item)) : [...snap.access.roles, role];
   const next: Snapshot = { ...snap, access: { ...snap.access, roles } };
   return { ok: true, snap: record(next, { orgId: draft.ownerOrgId, kind: 'role', summary: `${existing ? 'Updated' : 'Created'} the role "${name}".` }, actor, now), roleId: id };
@@ -273,6 +294,7 @@ export function setRoleArchived(snap: Snapshot, roleId: string, archived: boolea
   const role = snap.access.roles.find((item) => item.id === roleId);
   if (!role) return fail('This role does not exist.');
   if (role.system) return fail('System roles cannot be archived.');
+  if (!role.ownerOrgId || !mayManageRole(snap, role.ownerOrgId, role.ownerInstId, 'access.roles.archive', actor, now)) return fail('You cannot archive or restore this role.');
   if (archived) {
     const people = peopleWithRole(snap, roleId);
     if (people.length > 0) return fail(`${people.length} ${people.length === 1 ? 'person holds' : 'people hold'} this role (${people.slice(0, 3).join(', ')}${people.length > 3 ? ', ...' : ''}). Move them to another role first.`);
@@ -287,6 +309,7 @@ export function setRoleScope(snap: Snapshot, roleId: string, scope: RoleScope, a
   const role = snap.access.roles.find((item) => item.id === roleId);
   if (!role) return fail('This role does not exist.');
   if (role.system) return fail('The scope of a system role cannot be changed. Duplicate the role to make your own.');
+  if (!role.ownerOrgId || !mayManageRole(snap, role.ownerOrgId, role.ownerInstId, 'access.scope.edit', actor, now)) return fail('You cannot change the data scope of this role.');
   if (JSON.stringify(role.scope ?? null) === JSON.stringify(scope)) return fail('Nothing was changed.');
   const roles = snap.access.roles.map((item) => (item.id === roleId ? { ...item, scope } : item));
   const next: Snapshot = { ...snap, access: { ...snap.access, roles } };

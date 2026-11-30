@@ -108,6 +108,19 @@ export interface Student {
   status: 'active' | 'inactive' | 'transferred' | 'graduated';
   parentId: string;
   photo?: string;
+  documents?: StudentDocument[];
+}
+
+export interface StudentDocument {
+  id: string;
+  name: string;
+  kind: string;
+  reference: string;
+  issued: string;
+  expires: string;
+  verifiedBy?: string;
+  verifiedOn?: string;
+  archived?: boolean;
 }
 
 export interface Parent {

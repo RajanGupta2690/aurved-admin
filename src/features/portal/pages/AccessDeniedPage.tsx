@@ -10,6 +10,7 @@ import { Badge } from '../../../shared/ui/Badge';
 const CODE_LABEL: Record<string, string> = {
   not_applicable: 'Not for this type of institution',
   not_in_plan: 'Not in the plan',
+  hidden_by_platform: 'Disabled by AURVED',
   locked_by_policy: 'Locked by the parent organization',
   disabled_locally: 'Switched off here',
   dependency_missing: 'Needs another feature',

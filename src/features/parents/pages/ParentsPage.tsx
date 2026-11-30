@@ -1,7 +1,9 @@
+import { csvCell } from '../../../shared/ui/csvCell';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Search, Plus, Phone, Mail, User, Users, MapPin, Briefcase } from 'lucide-react';
-import { useStudents } from '../../../core/api/studentStore';
+import { usePortal } from '../../../core/context/portalContext';
+import { useStudents } from '../../../core/api/studentQueries';
 import { useFamily } from '../../../core/api/familyStore';
 import { parentDisplayName, parentFullLabel, searchParents } from '../../../core/api/familyLogic';
 import type { Parent, Student } from '../../../types';
@@ -14,6 +16,7 @@ type ToastState = { show: boolean; type: 'success' | 'error'; message: string };
 
 export default function ParentsPage() {
   const students = useStudents();
+  const { can, path } = usePortal();
   const { family, actions } = useFamily();
   const [searchTerm, setSearchTerm] = useState('');
   const [showAdd, setShowAdd] = useState(false);
@@ -41,7 +44,6 @@ export default function ParentsPage() {
   };
 
   const exportList = () => {
-    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
     const header = ['Parent', 'Father phone', 'Mother phone', 'Email', 'Children'];
     const rows = filteredParents.map((parent) => [
       parentFullLabel(parent),
@@ -50,7 +52,7 @@ export default function ParentsPage() {
       parent.fatherEmail || parent.motherEmail || '',
       parent.studentIds.map((id) => students.find((student) => student.id === id)?.fullName ?? '').filter(Boolean).join('; '),
     ]);
-    const text = [header, ...rows].map((row) => row.map((cell) => quote(String(cell))).join(',')).join('\n');
+    const text = [header, ...rows].map((row) => row.map((cell) => csvCell(String(cell))).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -69,7 +71,7 @@ export default function ParentsPage() {
             Manage parent information and communication
           </p>
         </div>
-        <button className="btn-primary flex items-center gap-2" onClick={() => setShowAdd(true)}>
+        <button className="btn-primary flex items-center gap-2" disabled={!can('families.guardians.create').allowed} onClick={() => setShowAdd(true)}>
           <Plus size={20} />
           Add Parent
         </button>
@@ -136,7 +138,7 @@ export default function ParentsPage() {
               className="input pl-10"
             />
           </div>
-          <button type="button" className="btn-secondary" onClick={exportList}>
+          <button type="button" className="btn-secondary" disabled={!can('families.guardians.export').allowed} onClick={exportList}>
             Export List
           </button>
         </div>
@@ -257,7 +259,7 @@ export default function ParentsPage() {
                             {children.map((student) => (
                               <li key={student.id} className="flex items-center gap-2 text-sm">
                                 <Users size={14} className="text-primary-600" />
-                                <Link to={`/students/${student.id}`} className="text-primary-700 hover:underline">
+                                <Link to={path(`students/${student.id}`)} className="text-primary-700 hover:underline">
                                   {student.fullName}
                                 </Link>
                               </li>
@@ -266,16 +268,17 @@ export default function ParentsPage() {
                         )}
                       </td>
                       <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {can('families.portalpreview.view').allowed && <Link to={path(`parents/${parent.id}/preview`)} className="btn-ghost px-3 py-1 text-sm" aria-label={`Preview portal for ${parentFullLabel(parent)}`}>Preview portal</Link>}
                           <button
-                            onClick={() => setEditId(parent.id)}
+                            disabled={!can('families.guardians.edit').allowed} onClick={() => setEditId(parent.id)}
                             className="btn-ghost text-sm py-1 px-3"
                             aria-label={`Edit ${parentFullLabel(parent)}`}
                           >
                             Edit
                           </button>
                           <button
-                            onClick={() => requestDelete(parent)}
+                            disabled={!can('families.guardians.archive').allowed} onClick={() => requestDelete(parent)}
                             className="btn-ghost text-sm py-1 px-3 text-red-600"
                             aria-label={`Delete ${parentFullLabel(parent)}`}
                           >

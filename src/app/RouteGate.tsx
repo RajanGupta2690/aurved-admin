@@ -14,7 +14,7 @@ const ALWAYS_OPEN = ['home', 'inbox', 'calendar', 'help', 'profile', 'institutio
  */
 export default function RouteGate({ def }: { def: RouteDef }) {
   const portal = usePortal();
-  const { feature, can, inst, org } = portal;
+  const { feature, can, inst, org, persona } = portal;
   const resolution = feature(def.feature);
   const access = can(`${def.feature}.view`);
 
@@ -50,7 +50,7 @@ export default function RouteGate({ def }: { def: RouteDef }) {
         </div>
       )}
       <Suspense fallback={<PageSkeleton />}>
-        <Page />
+        <Page key={`${inst?.id ?? org.id}:${persona.id}`} />
       </Suspense>
     </>
   );

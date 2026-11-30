@@ -30,7 +30,7 @@ export default function DataScopePage() {
   const [editing, setEditing] = useState<{ role: RoleDef; scope: { default: ScopeKind; byModule: Record<string, string> } } | null>(null);
   const [error, setError] = useState('');
   const canEdit = can('access.scope.edit').allowed;
-  const rows = rolesOf(roles, org.id).filter((role) => scope === 'org' || role.level === 'inst');
+  const rows = rolesOf(roles, org.id, false, inst?.id).filter((role) => scope === 'org' || role.level === 'inst');
 
   const open = (role: RoleDef) => {
     setError('');

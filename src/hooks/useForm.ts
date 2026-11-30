@@ -5,10 +5,10 @@
 
 import { useForm as useHookForm, type UseFormProps, type UseFormReturn, type FieldValues } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { z } from 'zod';
+import type { ZodType } from 'zod';
 
 interface UseFormOptions<T extends FieldValues = FieldValues> extends Omit<UseFormProps<T>, 'resolver'> {
-  schema: z.ZodSchema;
+  schema: ZodType<T>;
 }
 
 export function useForm<T extends FieldValues = FieldValues>({

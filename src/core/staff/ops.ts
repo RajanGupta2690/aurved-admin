@@ -1,6 +1,8 @@
 import { evaluate } from '../access/engine';
-import type { Membership, Persona } from '../access/engine';
-import { allowedKeys } from '../access/matrix';
+import type { Membership, Persona, Place } from '../access/engine';
+import { allowedKeys, cellKey, institutionPermissionRows, permissionRows } from '../access/matrix';
+import { effectiveConfig, organizationFeatureConfig } from '../features/effective';
+import { resolveFeature } from '../features/resolve';
 import { escalationProblem, rolesOf } from '../org/accessOps';
 import type { Actor, Snapshot } from '../org/model';
 import { record } from '../org/ops';
@@ -383,6 +385,28 @@ function instMembership(person: Persona, instId: string): Membership | undefined
   return person.memberships.find((membership) => membership.scope.type === 'inst' && membership.scope.id === instId && !membership.delegationId);
 }
 
+const institutionPlace = (inst: Institution) => ({ orgId: inst.orgId, instId: inst.id, external: isExternal(inst) });
+
+function staffAccessProblem(snap: Snapshot, inst: Institution, actor: Actor, now: string): string | null {
+  const config = effectiveConfig(snap.features, snap.orgs.organizations, inst);
+  const feature = resolveFeature(config, inst.profile, 'staff.access');
+  if (!feature.available) return feature.detail ?? 'Staff access is unavailable here.';
+  const person = personaOf(snap, actor.id);
+  return person && evaluate(person, snap.access.roles, 'staff.access.edit', institutionPlace(inst), todayOf(now)).allowed
+    ? null
+    : 'You cannot manage staff access at this institution.';
+}
+
+function increasedAccessProblem(snap: Snapshot, before: Persona, after: Persona, place: Place, actor: Actor, now: string): string | null {
+  const manager = personaOf(snap, actor.id);
+  if (!manager) return 'The person making this change is unknown.';
+  const day = todayOf(now);
+  const roles = snap.access.roles;
+  const keys = permissionRows().flatMap((row) => row.actions.map((action) => cellKey(row.featureKey, action)));
+  const missing = keys.find((key) => !evaluate(before, roles, key, place, day).allowed && evaluate(after, roles, key, place, day).allowed && !evaluate(manager, roles, key, place, day).allowed);
+  return missing ? `You cannot give a permission you do not hold at this institution (${missing}).` : null;
+}
+
 function replacePersona(snap: Snapshot, person: Persona): Snapshot {
   return { ...snap, access: { ...snap.access, personas: snap.access.personas.map((item) => (item.id === person.id ? person : item)) } };
 }
@@ -402,7 +426,7 @@ export function createAccount(snap: Snapshot, staffId: string, roleIds: string[]
   if (member.accountId) return fail('This person already has an account.');
   const inst = instOf(snap, member.instId);
   if (!inst) return fail('This institution does not exist.');
-  const problem = roleProblem(snap, inst, roleIds, actor);
+  const problem = staffAccessProblem(snap, inst, actor, now) ?? roleProblem(snap, inst, roleIds, actor);
   if (problem) return fail(problem);
   // The same person at another institution keeps one account.
   const existing = snap.access.personas.find((person) => person.email.toLowerCase() === member.person.email.toLowerCase());
@@ -410,7 +434,11 @@ export function createAccount(snap: Snapshot, staffId: string, roleIds: string[]
   let accountId: string;
   if (existing) {
     accountId = existing.id;
-    next = replacePersona(next, { ...existing, memberships: [...existing.memberships, { scope: { type: 'inst', id: inst.id }, roleIds }] });
+    const current = instMembership(existing, inst.id);
+    const memberships = current
+      ? existing.memberships.map((membership) => membership === current ? { ...membership, roleIds: [...new Set([...current.roleIds, ...roleIds])] } : membership)
+      : [...existing.memberships, { scope: { type: 'inst' as const, id: inst.id }, roleIds }];
+    next = replacePersona(next, { ...existing, memberships });
   } else {
     const base = `p-${slugify(member.person.fullName)}`;
     accountId = base;
@@ -425,10 +453,14 @@ export function createAccount(snap: Snapshot, staffId: string, roleIds: string[]
 }
 
 function roleProblem(snap: Snapshot, inst: Institution, roleIds: string[], actor: Actor): string | null {
-  const usable = rolesOf(snap.access.roles, inst.orgId).filter((role) => role.level === 'inst');
+  const usable = rolesOf(snap.access.roles, inst.orgId, false, inst.id).filter((role) => role.level === 'inst');
   for (const id of roleIds) if (!usable.some((role) => role.id === id)) return 'A role cannot be given here. It is archived, organization wide, or from another organization.';
-  const permissions = roleIds.flatMap((id) => snap.access.roles.find((role) => role.id === id)?.permissions ?? []);
-  return escalationProblem(snap, actor.id, permissions, inst.orgId);
+  for (const id of roleIds) {
+    const role = usable.find((item) => item.id === id)!;
+    const problem = escalationProblem(snap, actor.id, role.permissions, inst.orgId, institutionPlace(inst));
+    if (problem) return problem;
+  }
+  return null;
 }
 
 export function setStaffRoles(snap: Snapshot, staffId: string, roleIds: string[], actor: Actor, now: string): Res {
@@ -443,30 +475,85 @@ export function setStaffRoles(snap: Snapshot, staffId: string, roleIds: string[]
   if (JSON.stringify([...before].sort()) === JSON.stringify([...roleIds].sort())) return fail('Nothing was changed.');
   // Only roles that are new need to be checked against what the actor holds.
   const added = roleIds.filter((id) => !before.includes(id));
-  const problem = roleProblem(snap, inst, added, actor);
+  const problem = roleProblem(snap, inst, added, actor) ?? staffAccessProblem(snap, inst, actor, now);
   if (problem) return fail(problem);
   if (before.includes('inst_admin') && !roleIds.includes('inst_admin') && adminCount(snap, inst.id, staffId) === 0) return fail('This is the last institution administrator. Make someone else an administrator first.');
   const memberships = current ? person.memberships.map((item) => (item === current ? { ...item, roleIds } : item)) : [...person.memberships, { scope: { type: 'inst' as const, id: inst.id }, roleIds }];
+  const updated = { ...person, memberships };
+  const increased = increasedAccessProblem(snap, person, updated, institutionPlace(inst), actor, now);
+  if (increased) return fail(increased);
   const names = roleIds.map((id) => snap.access.roles.find((role) => role.id === id)?.name ?? id).join(', ') || 'no role';
-  return { ok: true, snap: log(replacePersona(snap, { ...person, memberships }), { instId: inst.id, staffId, summary: `${member.person.fullName} now holds: ${names}.` }, actor, now, true) };
+  return { ok: true, snap: log(replacePersona(snap, updated), { instId: inst.id, staffId, summary: `${member.person.fullName} now holds: ${names}.` }, actor, now, true) };
 }
 
 export function setStaffGrants(snap: Snapshot, staffId: string, grants: string[], denies: string[], actor: Actor, now: string): Res {
   const member = memberOf(snap, staffId);
   const inst = member ? instOf(snap, member.instId) : undefined;
   if (!member || !inst) return fail('This person does not exist.');
+  if (isExited(member.employment.status)) return fail('This person has left.');
+  const accessProblem = staffAccessProblem(snap, inst, actor, now);
+  if (accessProblem) return fail(accessProblem);
   const person = personaOf(snap, member.accountId);
   if (!person) return fail('Create an account first.');
   const current = instMembership(person, inst.id);
   if (!current) return fail('The person has no role here yet. Give a role first.');
   if (grants.some((pattern) => pattern.startsWith('!')) || denies.some((pattern) => pattern.startsWith('!'))) return fail('Do not start a pattern with !. Denies go in their own list.');
   const newGrants = grants.filter((pattern) => !(current.grants ?? []).includes(pattern));
-  const problem = escalationProblem(snap, actor.id, newGrants, inst.orgId);
+  const config = effectiveConfig(snap.features, snap.orgs.organizations, inst);
+  const problem = escalationProblem(snap, actor.id, newGrants, inst.orgId, institutionPlace(inst));
   if (problem) return fail(problem);
+  const assignable = new Set(institutionPermissionRows().filter((row) => resolveFeature(config, inst.profile, row.featureKey).available).flatMap((row) => row.actions.map((action) => cellKey(row.featureKey, action))));
+  if (newGrants.some((key) => !assignable.has(key))) return fail('Choose an available feature and action at this institution.');
   const same = JSON.stringify([...(current.grants ?? [])].sort()) === JSON.stringify([...grants].sort()) && JSON.stringify([...(current.denies ?? [])].sort()) === JSON.stringify([...denies].sort());
   if (same) return fail('Nothing was changed.');
   const memberships = person.memberships.map((item) => (item === current ? { ...item, grants: grants.length ? grants : undefined, denies: denies.length ? denies : undefined } : item));
-  return { ok: true, snap: log(replacePersona(snap, { ...person, memberships }), { instId: inst.id, staffId, summary: `Changed the individual permissions of ${member.person.fullName} (${grants.length} extra, ${denies.length} denied).` }, actor, now, true) };
+  const updated = { ...person, memberships };
+  const increased = increasedAccessProblem(snap, person, updated, institutionPlace(inst), actor, now);
+  if (increased) return fail(increased);
+  return { ok: true, snap: log(replacePersona(snap, updated), { instId: inst.id, staffId, summary: `Changed the individual permissions of ${member.person.fullName} (${grants.length} extra, ${denies.length} denied).` }, actor, now, true) };
+}
+
+export function setStaffOrganizationRoles(snap: Snapshot, staffId: string, roleIds: string[], actor: Actor, now: string): Res {
+  const member = memberOf(snap, staffId);
+  const inst = member && instOf(snap, member.instId);
+  const org = inst && snap.orgs.organizations.find((item) => item.id === inst.orgId);
+  if (!member || !inst || !org || org.implicit || isExternal(inst) || isExited(member.employment.status)) return fail('Choose an active staff member in an institution governed by this organization.');
+  const person = personaOf(snap, member.accountId);
+  if (!person) return fail('Create an account first.');
+  const manager = personaOf(snap, actor.id);
+  const place = { orgId: org.id };
+  const config = organizationFeatureConfig(snap.features, org.id);
+  if (!manager || !resolveFeature(config, null, 'staff.access').available || !evaluate(manager, snap.access.roles, 'staff.access.edit', place, todayOf(now)).allowed) {
+    return fail('You cannot assign organization roles here.');
+  }
+  const available = rolesOf(snap.access.roles, org.id).filter((role) => role.level === 'org');
+  const current = person.memberships.find((item) => item.scope.type === 'org' && item.scope.id === org.id && !item.delegationId);
+  const before = current?.roleIds ?? [];
+  const selected = [...new Set(roleIds)];
+  if (before.length === selected.length && selected.every((id) => before.includes(id))) return fail('Nothing was changed.');
+  for (const id of selected.filter((roleId) => !before.includes(roleId))) {
+    const role = available.find((item) => item.id === id);
+    if (!role) return fail('Choose an active role that belongs to this organization.');
+    const problem = escalationProblem(snap, actor.id, role.permissions, org.id, place);
+    if (problem) return fail(problem);
+  }
+  if (before.includes('org_admin') && !selected.includes('org_admin') && !hasOtherOrganizationAdmin(snap, person.id, org.id, now)) {
+    return fail('Assign another organization administrator first.');
+  }
+  const membership: Membership = { ...current, scope: { type: 'org', id: org.id }, roleIds: selected, staffId: current ? current.staffId : staffId };
+  const memberships = current
+    ? person.memberships.flatMap((item) => item !== current ? [item] : selected.length || item.grants?.length || item.denies?.length ? [membership] : [])
+    : [...person.memberships, membership];
+  const updated = { ...person, memberships };
+  const problem = increasedAccessProblem(snap, person, updated, place, actor, now);
+  if (problem) return fail(problem);
+  return { ok: true, snap: log(replacePersona(snap, updated), { instId: inst.id, staffId, summary: `Updated organization roles for ${member.person.fullName}.` }, actor, now, true) };
+}
+
+function hasOtherOrganizationAdmin(snap: Snapshot, personId: string, orgId: string, now: string): boolean {
+  return snap.access.personas.some((person) => person.id !== personId && person.memberships.some((membership) =>
+    membership.scope.type === 'org' && membership.scope.id === orgId && !membership.until
+    && (!membership.validFrom || membership.validFrom <= todayOf(now)) && membership.roleIds.includes('org_admin')));
 }
 
 export function bulkSetRole(snap: Snapshot, staffIds: string[], roleId: string, mode: 'add' | 'remove', actor: Actor, now: string): Res<{ count: number }> {
@@ -544,7 +631,7 @@ function releaseStaff(snap: Snapshot, member: StaffMember, actor: Actor, now: st
   const notes: string[] = [];
   const person = personaOf(next, member.accountId);
   if (person) {
-    const memberships = person.memberships.filter((item) => !(item.scope.type === 'inst' && item.scope.id === member.instId));
+    const memberships = person.memberships.filter((item) => item.staffId !== member.id && !(item.scope.type === 'inst' && item.scope.id === member.instId));
     next = replacePersona(next, { ...person, memberships });
     notes.push('sign-in access removed');
   }
@@ -568,6 +655,19 @@ function releaseStaff(snap: Snapshot, member: StaffMember, actor: Actor, now: st
   return { snap: next, notes };
 }
 
+function organizationOffboardingProblem(snap: Snapshot, member: StaffMember, actor: Actor, now: string): string | null {
+  const person = personaOf(snap, member.accountId);
+  const linked = person?.memberships.filter((item) => item.scope.type === 'org' && item.staffId === member.id) ?? [];
+  if (!person || linked.length === 0) return null;
+  const manager = personaOf(snap, actor.id);
+  for (const membership of linked) {
+    const orgId = membership.scope.id;
+    if (!manager || !evaluate(manager, snap.access.roles, 'staff.access.edit', { orgId }, todayOf(now)).allowed) return 'Ask an organization administrator to review this person’s organization access first.';
+    if (membership.roleIds.includes('org_admin') && !hasOtherOrganizationAdmin(snap, person.id, orgId, now)) return 'Assign another organization administrator first.';
+  }
+  return null;
+}
+
 export function exitStaff(snap: Snapshot, staffId: string, input: { kind: Extract<StaffStatus, 'resigned' | 'terminated' | 'retired'>; date: string; reason: string }, actor: Actor, now: string): Res<{ notes: string[] }> {
   const member = memberOf(snap, staffId);
   if (!member) return fail('This person does not exist.');
@@ -577,6 +677,8 @@ export function exitStaff(snap: Snapshot, staffId: string, input: { kind: Extrac
   const person = personaOf(snap, member.accountId);
   if (person && instMembership(person, member.instId)?.roleIds.includes('inst_admin') && adminCount(snap, member.instId, staffId) === 0) return fail('This is the last institution administrator. Make someone else an administrator first.');
   if (member.id === actor.id) return fail('You cannot end your own employment here.');
+  const accessProblem = organizationOffboardingProblem(snap, member, actor, now);
+  if (accessProblem) return fail(accessProblem);
   const released = releaseStaff(snap, member, actor, now, input.reason);
   const left: StaffMember = { ...member, employment: { ...member.employment, status: input.kind, exitDate: input.date, exitReason: input.reason.trim() } };
   const next = replaceMember(released.snap, left);
@@ -594,6 +696,8 @@ export function transferStaff(snap: Snapshot, staffId: string, toInstId: string,
   if (isExternal(to) || isExternal(from)) return fail('Institutions that run independently do not take transfers.');
   if (!isoDate(date) || date < member.employment.joinDate) return fail('The transfer date cannot be before the joining date.');
   if (reason.trim().length < 3) return fail('Write a reason.');
+  const accessProblem = organizationOffboardingProblem(snap, member, actor, now);
+  if (accessProblem) return fail(accessProblem);
   const oldDesignation = snap.staff.designations.find((item) => item.id === member.employment.designationId);
   const designation = snap.staff.designations.find((item) => item.instId === to.id && item.active && item.name.toLowerCase() === oldDesignation?.name.toLowerCase()) ?? snap.staff.designations.find((item) => item.instId === to.id && item.active && item.category === member.employment.category);
   const department = snap.staff.departments.find((item) => item.instId === to.id && item.active);

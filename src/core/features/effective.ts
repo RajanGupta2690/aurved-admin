@@ -4,6 +4,11 @@ import type { FeatureConfig } from './resolve';
 
 export const OPEN_CONFIG: FeatureConfig = { entitlements: ['*'], policy: {}, local: {} };
 
+export function organizationFeatureConfig(configs: Record<string, FeatureConfig>, orgId: string): FeatureConfig {
+  const stored = configs[orgId];
+  return stored ? { ...OPEN_CONFIG, entitlements: stored.entitlements, platformHidden: stored.platformHidden } : OPEN_CONFIG;
+}
+
 /**
  * The configuration that really applies to an institution.
  * Policy of the organization (its default, then what it set for this institution) is added to the plan and the local switches.
@@ -13,7 +18,11 @@ export function effectiveConfig(features: Record<string, FeatureConfig>, organiz
   const own = features[inst.id] ?? OPEN_CONFIG;
   const org = organizations.find((item) => item.id === inst.orgId);
   if (!org || org.implicit || isExternal(inst)) return own;
-  const orgDefault = features[org.id]?.policy ?? {};
+  const orgDefault = features[org.id];
   // What the organization set for this institution wins over its own default for everyone.
-  return { ...own, policy: { ...orgDefault, ...own.policy } };
+  return {
+    ...own,
+    policy: { ...orgDefault?.policy, ...own.policy },
+    platformHidden: [...(orgDefault?.platformHidden ?? []), ...(own.platformHidden ?? [])],
+  };
 }

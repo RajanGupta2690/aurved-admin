@@ -8,9 +8,10 @@
     "dev": "vite",
     "build": "vite build",
     "build:check": "tsc -b && vite build",
+    "test": "vitest run",
     "lint": "oxlint",
     "preview": "vite preview",
-    "predeploy": "npm run build",
+    "predeploy": "npm run build:check",
     "deploy": "gh-pages -d dist --add"
   },
   "dependencies": {

@@ -19,6 +19,7 @@ import { Drawer } from '../../shared/ui/Overlay';
 import { useApply } from '../organization/hooks';
 import { useNames, useRows, useScopeId } from './hooks';
 import RecordForm from './RecordForm';
+import { openRecordPreview } from './printRecord';
 
 const TONE = { success: 'success', warning: 'warning', danger: 'danger', info: 'info', neutral: 'neutral', brand: 'brand' } as const;
 
@@ -27,13 +28,13 @@ export default function CollectionPage({ moduleKey, collectionKey }: { moduleKey
   const module = RECORD_MODULES.find((item) => item.key === moduleKey);
   const def = collectionByKey(collectionKey);
   if (!module || !def) return <EmptyState title="Not found" />;
-  return <Collection module={module} def={def} />;
+  return <Collection key={`${moduleKey}:${collectionKey}`} module={module} def={def} />;
 }
 
 function Collection({ module, def }: { module: ModuleGroup; def: CollectionDef }) {
   const { can, path, inst, org } = usePortal();
   const scopeId = useScopeId(module);
-  const { staffName, instName } = useNames();
+  const { staffName, instName, recordName, studentName, placementName } = useNames();
   const apply = useApply();
   const [showArchived, setShowArchived] = useState(false);
   const [status, setStatusFilter] = useState('');
@@ -51,7 +52,10 @@ function Collection({ module, def }: { module: ModuleGroup; def: CollectionDef }
   const canEdit = can(`${feature}.edit`).allowed;
   const canArchive = can(`${feature}.archive`).allowed;
   const statusOf = (value?: string) => def.statuses?.find((item) => item.value === value);
-  const show = (field: (typeof def.fields)[number], data: Record<string, unknown>) => displayValue(def, field, data, staffName, instName);
+  const show = (field: (typeof def.fields)[number], data: Record<string, unknown>) =>
+    field.placementInstitution && data[field.key]
+      ? placementName(String(data[field.placementInstitution]), String(data[field.key]))
+      : displayValue(def, field, data, staffName, instName, recordName(scopeId), studentName);
 
   const columns: Column<RecordRow>[] = [
     ...def.fields
@@ -101,9 +105,14 @@ function Collection({ module, def }: { module: ModuleGroup; def: CollectionDef }
         description={def.description}
         breadcrumbs={[{ label: inst?.shortName ?? org.name, to: path() }, { label: module.label, to: path(module.key) }, { label: def.title }]}
         actions={
-          <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} disabled={!canCreate} onClick={() => setForm({})} title={canCreate ? undefined : 'Your role cannot add records here'}>
-            New {def.singular.toLowerCase()}
-          </Button>
+          <>
+            {def.key === 'authorityreferences' && canCreate && can(`${feature}.import`).allowed && (
+              <Link to={path('academicsetup/authorityreferences/import')} className="btn-secondary">Import references</Link>
+            )}
+            <Button variant="primary" icon={<Plus size={16} aria-hidden="true" />} disabled={!canCreate} onClick={() => setForm({})} title={canCreate ? undefined : 'Your role cannot add records here'}>
+              New {def.singular.toLowerCase()}
+            </Button>
+          </>
         }
       />
       {def.sensitive && (
@@ -111,7 +120,7 @@ function Collection({ module, def }: { module: ModuleGroup; def: CollectionDef }
           {def.sensitive}
         </Alert>
       )}
-      {error && (
+      {error && !open && (
         <Alert tone="danger" className="mb-4">
           {error}
         </Alert>
@@ -139,9 +148,10 @@ function Collection({ module, def }: { module: ModuleGroup; def: CollectionDef }
 
       {form && <RecordForm key={form.row?.id ?? 'new'} def={def} scopeId={scopeId} row={form.row} open onClose={() => setForm(null)} onSaved={(id) => !form.row && setOpenId(id)} />}
 
-      <Drawer open={open !== null} onClose={() => setOpenId(null)} title={open ? String(open.data[def.titleField] ?? def.singular) : ''} description={def.singular} size="md">
+      <Drawer open={open !== null} onClose={() => { setOpenId(null); setError(''); }} title={open ? show(def.fields.find((field) => field.key === def.titleField)!, open.data) || def.singular : ''} description={def.singular} size="md">
         {open && (
           <div className="space-y-6">
+            {error && <Alert tone="danger">{error}</Alert>}
             <div className="flex flex-wrap items-center gap-2">
               {def.statuses && <Badge tone={TONE[statusOf(open.status)?.tone ?? 'neutral']}>{statusOf(open.status)?.label}</Badge>}
               {isOverdue(def, open, today) && <Badge tone="danger">Overdue</Badge>}
@@ -162,7 +172,7 @@ function Collection({ module, def }: { module: ModuleGroup; def: CollectionDef }
                         title={allowed ? undefined : `Your role cannot move a record to "${item.def.label}".`}
                         onClick={() => (item.def.reason ? setPending({ row: open, to: item.value }) : move(open, item.value))}
                       >
-                        {item.def.label}
+                        {item.def.actionLabel ?? item.def.label}
                       </Button>
                     );
                   })
@@ -176,7 +186,18 @@ function Collection({ module, def }: { module: ModuleGroup; def: CollectionDef }
                 .map((field) => ({ label: field.label, value: show(field, open.data) || undefined }))}
             />
             <div className="flex flex-wrap gap-2">
-              <Button icon={<Pencil size={14} aria-hidden="true" />} disabled={!canEdit || open.archived || Boolean(statusOf(open.status)?.final)} onClick={() => setForm({ row: open })}>
+              {def.printPublished && open.status === 'published' && !open.archived && can(`${feature}.export`).allowed && (
+                <Button onClick={() => {
+                  const opened = openRecordPreview({
+                    institution: inst?.name ?? org.name,
+                    type: def.singular,
+                    fields: def.fields.filter((field) => !field.showWhen || String(open.data[field.showWhen.key] ?? 'false') === field.showWhen.equals)
+                      .map((field) => ({ label: field.label, value: show(field, open.data) })),
+                  });
+                  if (!opened) setError('Allow pop-ups to open the print preview.');
+                }}>Print preview</Button>
+              )}
+              <Button icon={<Pencil size={14} aria-hidden="true" />} disabled={!canEdit || open.archived || Boolean(statusOf(open.status)?.final || statusOf(open.status)?.locked)} onClick={() => setForm({ row: open })}>
                 Edit
               </Button>
               {open.archived ? (

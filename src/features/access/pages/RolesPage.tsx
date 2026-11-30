@@ -33,7 +33,7 @@ export default function RolesPage() {
   const canCreate = can('access.roles.create').allowed;
   const canArchive = can('access.roles.archive').allowed;
 
-  const rows = rolesOf(roles, org.id, archived).filter((role) => scope === 'org' || role.level === 'inst');
+  const rows = rolesOf(roles, org.id, archived, inst?.id).filter((role) => scope === 'org' || role.level === 'inst');
   const people = (role: RoleDef) => peopleWithRole(snapshot(), role.id).length;
 
   const columns: Column<RoleDef>[] = [

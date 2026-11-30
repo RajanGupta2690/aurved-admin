@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Building2, Check, ChevronDown, Landmark, Plus } from 'lucide-react';
+import { Building2, Check, ChevronDown, Landmark } from 'lucide-react';
 import { usePortal } from '../../core/context/portalContext';
 import { reachableContexts } from '../../core/context/paths';
 import { PROFILE_LABEL, RELATIONSHIP_LABEL } from '../../core/org/types';
@@ -101,13 +101,6 @@ export default function ContextSwitcher() {
               );
             })}
           </section>
-
-          <div className="border-t border-warm-200 p-2">
-            <Link to="/setup/institution" onClick={close} className="flex items-center gap-2 rounded-lg px-2 py-2 text-sm font-medium text-primary-700 hover:bg-warm-50">
-              <Plus size={16} aria-hidden="true" />
-              Create an independent institution
-            </Link>
-          </div>
 
           {inst && activeCampuses.length > 1 && (
             <fieldset className="border-t border-warm-200 p-2">

@@ -13,7 +13,6 @@ export { actionsOf, DEFAULT_ACTIONS };
  * Feature key: module.feature   Permission key: module.feature.action
  */
 const ALL = 'all' as const;
-const SCHOOL: ProfileKind[] = ['school'];
 
 const STATIC_MODULES: ModuleDef[] = [
   {
@@ -65,6 +64,11 @@ const STATIC_MODULES: ModuleDef[] = [
       { key: 'org.relationships', label: 'Relationships', description: 'How each institution relates to the organization.', required: true, actions: ['view', 'create', 'edit', 'archive', 'approve'] },
       { key: 'org.policies', label: 'Governance policies', description: 'Rules the organization enforces on its institutions.', required: true, actions: ['view', 'configure'] },
       { key: 'org.featurepolicy', label: 'Feature policy', description: 'Which features each institution must have, may choose, or cannot use.', required: true, actions: ['view', 'configure'] },
+      { key: 'org.groups', label: 'Group dashboard', description: 'Overview of institutions governed by the organization.', actions: ['view'] },
+      { key: 'org.branches', label: 'Branch management', description: 'Manage branches in the institution directory.', dependsOn: ['org.institutions'], actions: ['view'] },
+      { key: 'org.bulkadd', label: 'Branch imports', description: 'Choose a branch to import students or staff.', actions: ['view'] },
+      { key: 'org.compliance', label: 'Compliance dashboard', description: 'Review branch consent coverage, retention and alerts.', actions: ['view', 'export'] },
+      { key: 'org.cityregion', label: 'Cities and regions', description: 'Browse the institutions and units of the organization by city.', dependsOn: ['org.hierarchy', 'org.institutions'], actions: ['view'] },
     ],
   },
   {
@@ -104,10 +108,13 @@ const STATIC_MODULES: ModuleDef[] = [
     key: 'students',
     label: 'Students',
     description: 'Student records.',
-    profiles: SCHOOL,
+    profiles: ALL,
     features: [
-      { key: 'students.directory', label: 'Student directory', description: 'Search and open student records.' },
+      { key: 'students.directory', label: 'Student directory', description: 'Search and open student records.', actions: ['view', 'create', 'edit', 'archive', 'export', 'import'] },
+      { key: 'students.transferqueue', label: 'Transfer approvals', description: 'Review incoming requests for this institution.', actions: ['view', 'approve', 'reject'] },
       { key: 'students.profile', label: 'Student profile', description: 'Details, parents, fees and attendance of one student.', dependsOn: ['students.directory'] },
+      { key: 'students.documents', label: 'Student documents', description: 'Document references, expiry and verification.', dependsOn: ['students.profile'], actions: ['view', 'create', 'edit', 'archive', 'approve'] },
+      { key: 'students.portalpreview', label: 'Student portal preview', description: 'Preview the student’s enrolment and published term reports.', dependsOn: ['students.profile'], actions: ['view'] },
     ],
   },
   {
@@ -132,8 +139,11 @@ const STATIC_MODULES: ModuleDef[] = [
     key: 'families',
     label: 'Parents and guardians',
     description: 'Family records linked to students.',
-    profiles: SCHOOL,
-    features: [{ key: 'families.guardians', label: 'Parents and guardians', description: 'Parent records and their children.', dependsOn: ['students.directory'] }],
+    profiles: ALL,
+    features: [
+      { key: 'families.guardians', label: 'Parents and guardians', description: 'Parent records and their children.', dependsOn: ['students.directory'] },
+      { key: 'families.portalpreview', label: 'Parent portal preview', description: 'Preview the linked children and their published reports.', dependsOn: ['families.guardians'], actions: ['view'] },
+    ],
   },
   {
     key: 'reports',

@@ -72,6 +72,25 @@ export function useStore<T>(store: Store<T>): T {
   return useSyncExternalStore(store.subscribe, store.get, store.get);
 }
 
+/** Keep the original sample school's saved data when a former single-school store becomes institution-scoped. */
+export function createInstitutionStore<T>(name: string, sampleId: string, seed: () => T, empty: T, isValid: (value: unknown) => value is T) {
+  type Scoped = { byInstitution: Record<string, T> };
+  const isScoped = (value: unknown): value is Scoped => {
+    if (!value || typeof value !== 'object' || !('byInstitution' in value)) return false;
+    const entries = value.byInstitution;
+    return !!entries && typeof entries === 'object' && !Array.isArray(entries) && Object.values(entries).every(isValid);
+  };
+  const store = createStore<T | Scoped>(name, () => ({ byInstitution: { [sampleId]: seed() } }), (value): value is T | Scoped => isScoped(value) || isValid(value));
+  const scoped = (value: T | Scoped) => isScoped(value) ? value.byInstitution : { [sampleId]: value };
+  const get = (id: string | undefined, value = store.get()) => id ? scoped(value)[id] ?? empty : empty;
+  return {
+    get,
+    update: (id: string, change: (value: T) => T) => store.set((value) => ({ byInstitution: { ...scoped(value), [id]: change(get(id, value)) } })),
+    useValue: (id?: string) => get(id, useStore(store)),
+    useValues: () => scoped(useStore(store)),
+  };
+}
+
 /** Puts every demo store back to its seed. */
 export function resetAllDemoData() {
   registry.forEach((store) => store.reset());

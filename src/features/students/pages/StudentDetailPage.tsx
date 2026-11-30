@@ -1,18 +1,30 @@
 import { useParams, Link } from 'react-router-dom';
 import { ArrowLeft, Pencil, Phone, MapPin, Calendar, User } from 'lucide-react';
-import { classes, attendanceRecords, fees } from '../../../data/mockData';
-import { studentActions, useStudents } from '../../../core/api/studentStore';
+import { attendanceRecords, fees } from '../../../data/mockData';
+import { useInstitution, usePortal } from '../../../core/context/portalContext';
+import { DEFAULT_INSTITUTION_ID } from '../../../data/demo/tenants';
+import { useAcademicGroups } from '../academicGroups';
+import { studentActions, useStudents } from '../../../core/api/studentQueries';
 import Modal from '../../../shared/components/Modal';
 import Toast from '../../../shared/components/Toast';
 import StudentForm from '../components/StudentForm';
 import type { StudentFormValues } from '../components/StudentForm';
 import StudentParentSummary from '../components/StudentParentSummary';
 import StudentParentsPanel from '../components/StudentParentsPanel';
+import StudentDocuments from '../components/StudentDocuments';
 import { useState } from 'react';
 import { formatDate } from '../../../core/i18n/format';
 
 export default function StudentDetailPage() {
   const { id } = useParams();
+  const inst = useInstitution();
+  const { can, path } = usePortal();
+  const { groups: classes, group, section: sectionLabel } = useAcademicGroups();
+  const canEdit = can('students.profile.edit').allowed;
+  const canSeeFamily = can('families.guardians.view').allowed;
+  const canSeeAttendance = can('attendance.students.view').allowed;
+  const canSeeDocuments = can('students.documents.view').allowed;
+  const canSeeFees = can('finance.fees.view').allowed;
   const students = useStudents();
   const [activeTab, setActiveTab] = useState('overview');
   const [editing, setEditing] = useState(false);
@@ -21,15 +33,15 @@ export default function StudentDetailPage() {
   const student = students.find(s => s.id === id);
   const studentClass = student ? classes.find(c => c.id === student.classId) : null;
   const section = studentClass?.sections.find(s => s.id === student?.sectionId);
-  const studentAttendance = attendanceRecords.filter(a => a.studentId === id);
-  const studentFees = fees.filter(f => f.studentId === id);
+  const studentAttendance = inst.id === DEFAULT_INSTITUTION_ID ? attendanceRecords.filter(a => a.studentId === id) : [];
+  const studentFees = inst.id === DEFAULT_INSTITUTION_ID ? fees.filter(f => f.studentId === id) : [];
 
   if (!student) {
     return (
       <div className="p-6">
         <div className="card text-center py-12">
           <p className="text-charcoal-600">Student not found</p>
-          <Link to="/students" className="text-primary-600 hover:text-primary-700 mt-4 inline-block">
+          <Link to={path('students')} className="text-primary-600 hover:text-primary-700 mt-4 inline-block">
             Back to Students
           </Link>
         </div>
@@ -40,11 +52,10 @@ export default function StudentDetailPage() {
   const tabs = [
     { id: 'overview', label: 'Overview' },
     { id: 'personal', label: 'Personal Information' },
-    { id: 'parent', label: 'Parent/Guardian' },
-    { id: 'academic', label: 'Academic' },
-    { id: 'attendance', label: 'Attendance' },
-    { id: 'fees', label: 'Fees' },
-    { id: 'documents', label: 'Documents' },
+    ...(canSeeFamily ? [{ id: 'parent', label: 'Parent/Guardian' }] : []),
+    ...(canSeeAttendance ? [{ id: 'attendance', label: 'Attendance' }] : []),
+    ...(canSeeFees ? [{ id: 'fees', label: 'Fees' }] : []),
+    ...(canSeeDocuments ? [{ id: 'documents', label: 'Documents' }] : []),
   ];
 
   return (
@@ -52,27 +63,31 @@ export default function StudentDetailPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-4">
-          <Link to="/students" aria-label="Back to students" className="p-2 hover:bg-warm-100 rounded-lg transition-colors">
+          <Link to={path('students')} aria-label="Back to students" className="p-2 hover:bg-warm-100 rounded-lg transition-colors">
             <ArrowLeft size={20} />
           </Link>
           <div>
             <h1 className="text-2xl font-bold text-charcoal-950">Student Details</h1>
-            <p className="text-sm text-charcoal-600 mt-1">School student ID: {student.admissionNumber}</p>
+            <p className="text-sm text-charcoal-600 mt-1">{inst.profile === 'school' ? 'School student ID' : 'Student ID'}: {student.admissionNumber}</p>
           </div>
         </div>
-        <button type="button" className="btn-primary flex items-center gap-2" onClick={() => setEditing(true)}>
-          <Pencil size={18} aria-hidden="true" />
-          Edit student
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {can('students.portalpreview.view').allowed && <Link to={path(`students/${student.id}/preview`)} className="btn-secondary">Preview student portal</Link>}
+          {canEdit && <button type="button" className="btn-primary flex items-center gap-2" onClick={() => setEditing(true)}>
+            <Pencil size={18} aria-hidden="true" />
+            Edit student
+          </button>}
+        </div>
       </div>
-      <Modal isOpen={editing} onClose={() => setEditing(false)} title="Edit student" size="lg">
+      <Modal isOpen={editing && canEdit} onClose={() => setEditing(false)} title="Edit student" size="lg">
         <StudentForm
           mode="edit"
           initial={student}
           students={students}
           onCancel={() => setEditing(false)}
           onSubmit={(form: StudentFormValues) => {
-            studentActions.update(student.id, {
+            if (!canEdit) return;
+            studentActions.update(inst.id, student.id, {
               firstName: form.firstName,
               lastName: form.lastName,
               fullName: `${form.firstName} ${form.lastName}`.trim(),
@@ -107,7 +122,7 @@ export default function StudentDetailPage() {
               <div>
                 <h2 className="text-2xl font-bold text-charcoal-950">{student.fullName}</h2>
                 <p className="text-charcoal-600 mt-1">
-                  {studentClass?.name} - Section {section?.name} • Roll No: {student.rollNumber}
+                  {[studentClass?.name, section?.name].filter(Boolean).join(' · ') || 'Group unavailable'} • Roll No: {student.rollNumber}
                 </p>
               </div>
               <span className={`badge ${student.status === 'active' ? 'badge-success' : 'badge-warning'}`}>
@@ -207,9 +222,9 @@ export default function StudentDetailPage() {
                       <dd className="text-sm text-charcoal-900 font-medium mt-1">{student.admissionNumber}</dd>
                     </div>
                     <div>
-                      <dt className="text-sm text-charcoal-500">Class & Section</dt>
+                      <dt className="text-sm text-charcoal-500">{group} and {sectionLabel}</dt>
                       <dd className="text-sm text-charcoal-900 font-medium mt-1">
-                        {studentClass?.name} - Section {section?.name}
+                        {[studentClass?.name, section?.name].filter(Boolean).join(' · ') || 'Group unavailable'}
                       </dd>
                     </div>
                     <div>
@@ -226,7 +241,7 @@ export default function StudentDetailPage() {
                 </div>
               </div>
 
-              <StudentParentSummary student={student} onManage={() => setActiveTab('parent')} />
+              {canSeeFamily && <StudentParentSummary student={student} onManage={() => setActiveTab('parent')} />}
             </div>
           )}
 
@@ -279,9 +294,9 @@ export default function StudentDetailPage() {
             </div>
           )}
 
-          {activeTab === 'parent' && <StudentParentsPanel student={student} />}
+          {canSeeFamily && activeTab === 'parent' && <StudentParentsPanel student={student} />}
 
-          {activeTab === 'fees' && (
+          {canSeeFees && activeTab === 'fees' && (
             <div className="space-y-4">
               {studentFees.length > 0 ? (
                 studentFees.map(fee => (
@@ -318,7 +333,7 @@ export default function StudentDetailPage() {
             </div>
           )}
 
-          {activeTab === 'attendance' && (
+          {canSeeAttendance && activeTab === 'attendance' && (
             <div>
               <p className="text-sm text-charcoal-600 mb-4">
                 Recent attendance records for {student.fullName}
@@ -356,11 +371,7 @@ export default function StudentDetailPage() {
             </div>
           )}
 
-          {activeTab === 'documents' && (
-            <div className="text-center py-12">
-              <p className="text-charcoal-500">No documents uploaded yet</p>
-            </div>
-          )}
+          {canSeeDocuments && activeTab === 'documents' && <StudentDocuments student={student} />}
         </div>
       </div>
     </div>

@@ -1,4 +1,5 @@
 import type { CollectionDef, ModuleGroup } from '../../core/records/types';
+import { UNIVERSITY_WORKFLOWS } from './education';
 import { f, flow, MER, seed, st } from './helpers';
 
 const isAffiliated = (id: string, ctx: { institutions: Array<{ id: string; relationship?: { type: string } }> }) => ctx.institutions.find((inst) => inst.id === id)?.relationship?.type === 'affiliated';
@@ -126,6 +127,6 @@ const interTransfers: CollectionDef = {
 };
 
 export const UNIVERSITY_MODULES: ModuleGroup[] = [
-  { key: 'univaffairs', label: 'University affairs', description: 'Affiliation inspections, central results, degrees, council, resolutions, PhD evaluation and transfers.', profiles: 'all', scope: 'org', nav: 'Organization', orgTypes: ['university'], collections: [collegeInspections, resultApproval, degrees, council, resolutions, phd, interTransfers] },
+  { key: 'univaffairs', label: 'University affairs', description: 'Affiliations, programme approval, examinations, degrees and university governance.', profiles: 'all', scope: 'org', nav: 'Organization', orgTypes: ['university', 'university_group'], collections: [...UNIVERSITY_WORKFLOWS, collegeInspections, resultApproval, degrees, council, resolutions, phd, interTransfers] },
 ];
 

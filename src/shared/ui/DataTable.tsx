@@ -1,3 +1,4 @@
+import { csvCell } from './csvCell';
 import { useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Columns3, Download, Search } from 'lucide-react';
@@ -48,11 +49,6 @@ interface DataTableProps<T> {
   exportName?: string;
   columnToggle?: boolean;
   initialSort?: { key: string; direction: 'asc' | 'desc' };
-}
-
-function toCsvCell(value: string): string {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value; // stops spreadsheet formula injection
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 export function Pagination({ page, pageCount, total, pageSize, onPage }: { page: number; pageCount: number; total: number; pageSize: number; onPage: (page: number) => void }) {
@@ -174,10 +170,10 @@ export default function DataTable<T>({
   const clearSelection = () => setSelected(new Set());
 
   const exportCsv = () => {
-    const head = visibleColumns.map((column) => toCsvCell(column.header)).join(',');
+    const head = visibleColumns.map((column) => csvCell(column.header)).join(',');
     const body = sorted.map((row) =>
       visibleColumns
-        .map((column) => toCsvCell(column.exportValue ? column.exportValue(row) : String(column.accessor?.(row) ?? '')))
+        .map((column) => csvCell(column.exportValue ? column.exportValue(row) : String(column.accessor?.(row) ?? '')))
         .join(','),
     );
     const blob = new Blob([[head, ...body].join('\n')], { type: 'text/csv;charset=utf-8' });

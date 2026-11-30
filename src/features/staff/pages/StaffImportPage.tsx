@@ -27,10 +27,20 @@ export default function StaffImportPage() {
   const canImport = can('staff.directory.import').allowed;
   const actor = { id: persona.id, name: persona.name };
 
+  const updateText = (value: string) => {
+    setText(value);
+    setCheck(null);
+    setParseError('');
+  };
+
   const parsed = () => {
     const csv = parseCsv(text);
     if (csv.error) {
       setParseError(csv.error);
+      return null;
+    }
+    if (new Set(csv.header).size !== csv.header.length) {
+      setParseError('Column names must be unique.');
       return null;
     }
     const missing = ['name', 'email', 'phone', 'category', 'designation', 'department', 'join_date'].filter((name) => !csv.header.includes(name));
@@ -86,9 +96,23 @@ export default function StaffImportPage() {
           <div className="space-y-4">
             <div>
               <label htmlFor="csv-file" className="mb-1.5 block text-sm font-medium text-charcoal-800">Choose a CSV file</label>
-              <input id="csv-file" type="file" accept=".csv,text/csv" disabled={!canImport} onChange={async (event) => { const file = event.target.files?.[0]; if (file) { setText(await file.text()); setCheck(null); } }} className="block w-full text-sm" />
+              <input id="csv-file" type="file" accept=".csv,text/csv" disabled={!canImport} onChange={async (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                if (file.size > 1024 * 1024) {
+                  updateText('');
+                  setParseError('Choose a CSV smaller than 1 MB.');
+                  return;
+                }
+                try {
+                  updateText(await file.text());
+                } catch {
+                  updateText('');
+                  setParseError('This file could not be read.');
+                }
+              }} className="block w-full text-sm" />
             </div>
-            <TextareaField label="Or paste the text" rows={8} value={text} onChange={(value) => { setText(value); setCheck(null); }} disabled={!canImport} />
+            <TextareaField label="Or paste the text" rows={8} value={text} onChange={updateText} disabled={!canImport} />
             {parseError && <Alert tone="danger">{parseError}</Alert>}
             <div className="flex flex-wrap gap-3">
               <Button onClick={runCheck} disabled={!canImport || !text.trim()}>Check the file</Button>

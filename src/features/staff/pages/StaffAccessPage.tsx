@@ -31,7 +31,7 @@ export default function StaffAccessPage() {
   const [error, setError] = useState('');
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const canEdit = can('staff.access.edit').allowed;
-  const usable = rolesOf(roles, inst.orgId).filter((role) => role.level === 'inst');
+  const usable = rolesOf(roles, inst.orgId, false, inst.id).filter((role) => role.level === 'inst');
   const current = members.filter((member) => !isExited(member.employment.status));
 
   const membershipOf = (member: StaffMember) => personas.find((person) => person.id === member.accountId)?.memberships.find((item) => item.scope.type === 'inst' && item.scope.id === inst.id && !item.delegationId);

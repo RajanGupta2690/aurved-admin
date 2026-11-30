@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import Modal from '../../../shared/components/Modal';
-import { useStudents } from '../../../core/api/studentStore';
+import { useStudents } from '../../../core/api/studentQueries';
 import { useFamily } from '../../../core/api/familyStore';
 import {
   emptyParentForm,

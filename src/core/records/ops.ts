@@ -6,6 +6,11 @@ import { isExternal, nextId, normalizeName } from '../org/rules';
 import { isExited } from '../staff/model';
 import type { CollectionDef, FieldDef, RecordRow, RuleContext } from './types';
 import { currentRegion } from '../i18n/format';
+import { effectiveConfig, organizationFeatureConfig } from '../features/effective';
+import { resolveFeature } from '../features/resolve';
+import { moduleOfCollection } from './registry';
+import { studentsAt } from '../api/studentStore';
+import { academicGroupsFor } from '../education/academicGroups';
 
 /** Saving, changing status of, and archiving records of any collection. Pure, like the other ops. */
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
@@ -16,7 +21,11 @@ export function rowsOf(snap: Pick<Snapshot, 'records'>, def: Pick<CollectionDef,
   return (snap.records[def.key] ?? []).filter((row) => row.scopeId === scopeId && (includeArchived || !row.archived));
 }
 
-const isDate = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(`${value}T00:00:00Z`).getTime());
+const isDate = (value: unknown) => {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
 const isBlank = (value: unknown) => value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
 
 function hidden(field: FieldDef, data: Record<string, unknown>): boolean {
@@ -33,11 +42,14 @@ export function ruleContext(snap: Snapshot, def: CollectionDef, scopeId: string,
     scopeId,
     others: rowsOf(snap, def, scopeId).filter((row) => row.id !== ignoreId),
     staff: snap.staff.members.filter((member) => member.instId === scopeId && !isExited(member.employment.status)),
+    students: def.fields.some((field) => field.type === 'student') ? studentsAt(scopeId, snap.records) : undefined,
     institutions: snap.orgs.institutions.filter((inst) => inst.id === scopeId || inst.orgId === scopeId),
     today: now.slice(0, 10),
     related,
     isNew: !ignoreId,
-    status,
+    status: status ?? def.initialStatus,
+    previous: ignoreId ? rowsOf(snap, def, scopeId, true).find((row) => row.id === ignoreId) : undefined,
+    records: snap.records,
   };
 }
 
@@ -55,7 +67,7 @@ export function validateData(def: CollectionDef, data: Record<string, unknown>, 
     switch (field.type) {
       case 'number': {
         const n = Number(value);
-        if (Number.isNaN(n)) errors[field.key] = `${field.label} must be a number.`;
+        if (!Number.isFinite(n)) errors[field.key] = `${field.label} must be a number.`;
         else if (field.min !== undefined && n < field.min) errors[field.key] = `${field.label} must be ${field.min} or more.`;
         else if (field.max !== undefined && n > field.max) errors[field.key] = `${field.label} must be ${field.max} or less.`;
         break;
@@ -78,6 +90,22 @@ export function validateData(def: CollectionDef, data: Record<string, unknown>, 
       case 'institution':
         if (!ctx.institutions.some((inst) => inst.id === text)) errors[field.key] = `${field.label} must be an institution of this organization.`;
         break;
+      case 'record':
+        if (!field.reference || (!ctx.related[field.reference.collection]?.some((row) => row.id === text) && ctx.previous?.data[field.key] !== text)) {
+          errors[field.key] = `Choose a current ${field.label.toLowerCase()} from this workspace.`;
+        }
+        break;
+      case 'student':
+        if (!ctx.students?.some((student) => student.id === text) && ctx.previous?.data[field.key] !== text) {
+          errors[field.key] = 'Choose a student from this institution.';
+        }
+        break;
+      case 'placement': {
+        const institution = ctx.institutions.find((item) => item.id === data[field.placementInstitution ?? '']);
+        const groups = institution && ctx.records ? academicGroupsFor(institution, ctx.records, true).groups : [];
+        if (!groups.some((group) => group.sections.some((section) => section.id === text))) errors[field.key] = 'Choose a current placement at the destination institution.';
+        break;
+      }
       case 'text':
       case 'longtext':
         if (text.length > (field.type === 'text' ? 200 : 4000)) errors[field.key] = `${field.label} is too long.`;
@@ -99,7 +127,7 @@ export function validateData(def: CollectionDef, data: Record<string, unknown>, 
 function clean(def: CollectionDef, data: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   def.fields.forEach((field) => {
-    if (hidden(field, data)) return;
+    if (field.computed || hidden(field, data)) return;
     const value = data[field.key];
     if (isBlank(value)) return;
     if (field.type === 'number') out[field.key] = Number(value);
@@ -113,11 +141,45 @@ export function mayDo(snap: Snapshot, actorId: string, def: CollectionDef, actio
   const person = snap.access.personas.find((item) => item.id === actorId);
   if (!person) return false;
   const inst = snap.orgs.institutions.find((item) => item.id === scopeId);
+  const module = moduleOfCollection(def.key);
+  const org = snap.orgs.organizations.find((item) => item.id === scopeId);
+  if (!module || (module.scope === 'inst' ? !inst : !org || (module.orgTypes && !module.orgTypes.includes(org.type)))) return false;
+  const config = inst ? effectiveConfig(snap.features, snap.orgs.organizations, inst) : organizationFeatureConfig(snap.features, scopeId);
+  if (!resolveFeature(config, inst?.profile ?? null, featureKeyOf(def)).available) return false;
   const place = inst ? { orgId: inst.orgId, instId: inst.id, external: isExternal(inst) } : { orgId: scopeId };
   return evaluate(person, snap.access.roles, `${featureKeyOf(def)}.${action}`, place).allowed;
 }
 
 const labelOf = (def: CollectionDef, data: Record<string, unknown>) => String(data[def.titleField] ?? def.singular);
+
+function mayAtInstitution(snap: Snapshot, actorId: string, permission: string, instId: unknown, now: string): boolean {
+  const inst = snap.orgs.institutions.find((item) => item.id === instId);
+  const person = snap.access.personas.find((item) => item.id === actorId);
+  if (!inst || !person) return false;
+  const feature = permission.slice(0, permission.lastIndexOf('.'));
+  const config = effectiveConfig(snap.features, snap.orgs.organizations, inst);
+  return resolveFeature(config, inst.profile, feature).available
+    && evaluate(person, snap.access.roles, permission, { orgId: inst.orgId, instId: inst.id, external: isExternal(inst) }, now.slice(0, 10)).allowed;
+}
+
+export function mayDecideInInstitution(snap: Snapshot, def: CollectionDef, row: RecordRow, status: string, actorId: string, now: string): boolean {
+  const target = def.statuses?.find((item) => item.value === status);
+  const decision = target?.institutionDecision;
+  if (!decision || row.archived || !decision.from.includes(row.status ?? '')) return false;
+  const inst = snap.orgs.institutions.find((item) => item.id === row.data[decision.field]);
+  return Boolean(inst && inst.orgId === row.scopeId && inst.status === 'active' && !isExternal(inst)
+    && resolveFeature(organizationFeatureConfig(snap.features, row.scopeId), null, featureKeyOf(def)).available
+    && mayAtInstitution(snap, actorId, `${decision.feature}.view`, inst.id, now)
+    && mayAtInstitution(snap, actorId, `${decision.feature}.${target.needs ?? 'edit'}`, inst.id, now));
+}
+
+function auditRecord(snap: Snapshot, def: CollectionDef, row: RecordRow, action: string, summary: string, actor: Actor, now: string, reason?: string): Snapshot {
+  if (!def.auditChanges) return snap;
+  const inst = snap.orgs.institutions.find((item) => item.id === row.scopeId);
+  const branchId = def.auditChanges.institutionField ? row.data[def.auditChanges.institutionField] : undefined;
+  const branch = snap.orgs.institutions.find((item) => item.id === branchId && item.orgId === row.scopeId);
+  return record(snap, { orgId: inst?.orgId ?? row.scopeId, instId: inst?.id ?? branch?.id, kind: 'record', resource: def.singular, action, summary, reason }, actor, now);
+}
 
 function put(snap: Snapshot, def: CollectionDef, row: RecordRow): Snapshot {
   const list = snap.records[def.key] ?? [];
@@ -131,7 +193,7 @@ export function saveRecord(snap: Snapshot, def: CollectionDef, input: { id?: str
   if (existing && existing.scopeId !== input.scopeId) return fail('This record belongs to another place.');
   if (existing?.archived) return fail('An archived record cannot be changed. Restore it first.');
   const statusDef = def.statuses?.find((item) => item.value === existing?.status);
-  if (existing && statusDef?.final) return fail(`A record that is "${statusDef.label}" cannot be changed.`);
+  if (existing && (statusDef?.final || statusDef?.locked)) return fail(`A record that is "${statusDef.label}" cannot be changed.`);
   if (!mayDo(snap, actor.id, def, existing ? 'edit' : 'create', input.scopeId)) return fail('Your role cannot do this.');
   const data = { ...clean(def, input.data) };
   // Fixed fields keep the value they were created with.
@@ -146,7 +208,9 @@ export function saveRecord(snap: Snapshot, def: CollectionDef, input: { id?: str
     ? { ...existing, data: derived, updatedAt: now, history: [...existing.history, { at: now, by: actor.name, summary: 'Changed the details.' }] }
     : { id, collection: def.key, scopeId: input.scopeId, data: derived, status: def.initialStatus, createdAt: now, createdBy: actor.name, updatedAt: now, history: [{ at: now, by: actor.name, summary: `Created the ${def.singular.toLowerCase()}.` }] };
   const saved = put(snap, def, row);
-  return { ok: true, snap: !existing && def.after ? def.after(saved, row) : saved, recordId: id };
+  const next = !existing && def.after ? def.after(saved, row) : saved;
+  const action = existing ? 'Updated' : 'Created';
+  return { ok: true, snap: auditRecord(next, def, row, action, `${action} ${def.singular.toLowerCase()} "${labelOf(def, row.data)}".`, actor, now), recordId: id };
 }
 
 export function setStatus(snap: Snapshot, def: CollectionDef, recordId: string, status: string, actor: Actor, now: string, reason?: string): Res {
@@ -159,14 +223,19 @@ export function setStatus(snap: Snapshot, def: CollectionDef, recordId: string, 
   if (row.archived) return fail('An archived record cannot change status.');
   if (current.final) return fail(`A record that is "${current.label}" is closed.`);
   if (!(def.transitions?.[row.status ?? ''] ?? []).includes(status)) return fail(`A "${current.label}" record cannot become "${target.label}".`);
-  if (!mayDo(snap, actor.id, def, target.needs ?? 'edit', row.scopeId)) return fail(`Your role cannot move a record to "${target.label}".`);
+  if (!mayDo(snap, actor.id, def, target.needs ?? 'edit', row.scopeId)
+    && !mayDecideInInstitution(snap, def, row, status, actor.id, now)) return fail(`Your role cannot move a record to "${target.label}".`);
   if (target.reason && (reason ?? '').trim().length < 3) return fail('Write a reason.');
   const ctx = ruleContext(snap, def, row.scopeId, now, row.id, status);
   const problem = def.rules?.({ ...row.data, __status: status }, ctx) ?? null;
   if (problem) return fail(problem);
-  const next: RecordRow = { ...row, status, updatedAt: now, history: [...row.history, { at: now, by: actor.name, summary: `Status: ${current.label} to ${target.label}.`, reason: reason?.trim() || undefined }] };
+  const statusProblem = def.checkStatus?.(snap, row, status, now, (permission, instId) => mayAtInstitution(snap, actor.id, permission, instId, now));
+  if (statusProblem) return fail(statusProblem);
+  const data = def.derive ? { ...row.data, ...def.derive(row.data, ctx) } : row.data;
+  const next: RecordRow = { ...row, data, status, updatedAt: now, history: [...row.history, { at: now, by: actor.name, summary: `Status: ${current.label} to ${target.label}.`, reason: reason?.trim() || undefined }] };
   const saved = put(snap, def, next);
-  return { ok: true, snap: def.afterStatus ? def.afterStatus(saved, next, actor, now) : saved };
+  const updated = def.afterStatus ? def.afterStatus(saved, next, actor, now) : saved;
+  return { ok: true, snap: auditRecord(updated, def, next, target.label, `${def.singular} "${labelOf(def, row.data)}": ${current.label} → ${target.label}.`, actor, now, reason?.trim()) };
 }
 
 export function setArchived(snap: Snapshot, def: CollectionDef, recordId: string, archived: boolean, actor: Actor, now: string, reason?: string): Res {
@@ -181,6 +250,10 @@ export function setArchived(snap: Snapshot, def: CollectionDef, recordId: string
 }
 
 // ---------- reading
+export function projectRecords(def: CollectionDef, rows: RecordRow[]): RecordRow[] {
+  return def.project?.(rows) ?? rows;
+}
+
 export function isOverdue(def: CollectionDef, row: RecordRow, today: string): boolean {
   if (!def.dueField || row.archived) return false;
   const due = row.data[def.dueField];
@@ -192,12 +265,14 @@ export function countByStatus(def: CollectionDef, rows: RecordRow[]): Array<{ va
   return (def.statuses ?? []).map((status) => ({ value: status.value, label: status.label, count: rows.filter((row) => row.status === status.value).length }));
 }
 
-export function displayValue(def: CollectionDef, field: FieldDef, data: Record<string, unknown>, staffName: (id: string) => string, instName: (id: string) => string): string {
+export function displayValue(def: CollectionDef, field: FieldDef, data: Record<string, unknown>, staffName: (id: string) => string, instName: (id: string) => string, recordName?: (reference: NonNullable<FieldDef['reference']>, id: string) => string, studentName?: (id: string) => string): string {
   const value = data[field.key];
   if (value === undefined || value === null || value === '') return '';
   if (field.type === 'select') return field.options?.find((option) => option.value === value)?.label ?? String(value);
   if (field.type === 'staff') return staffName(String(value));
   if (field.type === 'institution') return instName(String(value));
+  if (field.type === 'student') return studentName?.(String(value)) ?? String(value);
+  if (field.reference) return recordName?.(field.reference, String(value)) ?? String(value);
   if (field.type === 'boolean') return value ? 'Yes' : 'No';
   if (field.type === 'number' && field.money) return Number(value).toLocaleString(currentRegion().locale);
   return String(value);

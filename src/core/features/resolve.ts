@@ -14,13 +14,15 @@ export type PolicyMode = 'mandatory' | 'locked_off';
 export interface FeatureConfig {
   /** Patterns such as * or students.* or finance.fees. */
   entitlements: string[];
+  /** Read-only overrides supplied by AURVED for this customer context. */
+  platformHidden?: string[];
   /** Set by a parent organization. */
   policy: Record<string, PolicyMode>;
   /** Set locally. A module key or a feature key mapped to false means switched off. */
   local: Record<string, boolean>;
 }
 
-export type UnavailableReason = 'unknown_feature' | 'not_applicable' | 'not_in_plan' | 'locked_by_policy' | 'disabled_locally' | 'dependency_missing';
+export type UnavailableReason = 'unknown_feature' | 'not_applicable' | 'hidden_by_platform' | 'not_in_plan' | 'locked_by_policy' | 'disabled_locally' | 'dependency_missing';
 
 export interface FeatureResolution {
   available: boolean;
@@ -34,6 +36,7 @@ export interface FeatureResolution {
 const REASON_TEXT: Record<UnavailableReason, string> = {
   unknown_feature: 'This feature does not exist.',
   not_applicable: 'This feature does not apply to this type of institution.',
+  hidden_by_platform: 'AURVED has disabled this feature for this customer.',
   not_in_plan: 'It is not part of the current plan.',
   locked_by_policy: 'The parent organization has turned it off.',
   disabled_locally: 'It has been switched off for this institution.',
@@ -49,6 +52,7 @@ export function resolveFeature(config: FeatureConfig, profile: ProfileKind | nul
   const module = getModuleOf(key);
   if (!feature || !module) return blocked('unknown_feature');
   if (profile && !moduleAppliesTo(module, profile)) return blocked('not_applicable');
+  if (matchesAny(config.platformHidden ?? [], key)) return blocked('hidden_by_platform');
   if (!feature.required && !matchesAny(config.entitlements, key)) return blocked('not_in_plan');
 
   const policy = config.policy[key] ?? config.policy[module.key];
@@ -93,6 +97,9 @@ export function explainFeature(config: FeatureConfig, profile: ProfileKind | nul
   const applies = !profile || moduleAppliesTo(module, profile);
   steps.push({ label: 'Does it apply to this type of institution?', passed: applies, detail: applies ? 'Yes.' : REASON_TEXT.not_applicable });
   if (!applies) return { resolution, steps };
+  const visible = !matchesAny(config.platformHidden ?? [], key);
+  steps.push({ label: 'Has AURVED enabled it for this customer?', passed: visible, detail: visible ? 'Yes.' : REASON_TEXT.hidden_by_platform });
+  if (!visible) return { resolution, steps };
   const inPlan = feature.required === true || matchesAny(config.entitlements, key);
   steps.push({ label: 'Is it in the plan?', passed: inPlan, detail: inPlan ? (feature.required ? 'Yes. It is part of the platform for everyone.' : 'Yes.') : REASON_TEXT.not_in_plan });
   if (!inPlan) return { resolution, steps };

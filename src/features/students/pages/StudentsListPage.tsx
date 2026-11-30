@@ -1,10 +1,14 @@
+import { csvCell } from '../../../shared/ui/csvCell';
+import { randomRecordId } from '../../../core/api/recordId';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Plus, Search, Download, Eye, Trash2 } from 'lucide-react';
-import { classes } from '../../../data/mockData';
-import { studentActions, useStudents } from '../../../core/api/studentStore';
-import { familyActions } from '../../../core/api/familyStore';
-import { formToParentFields, nextStudentCode } from '../../../core/api/familyLogic';
+import { Archive, ArchiveRestore, Plus, Search, Download, Eye } from 'lucide-react';
+import { useInstitution, usePortal } from '../../../core/context/portalContext';
+import { useCurrentSessionId } from '../../staff/hooks';
+import { useAcademicGroups } from '../academicGroups';
+import { studentActions, useArchivedStudents, useStudents } from '../../../core/api/studentQueries';
+import { useFamily } from '../../../core/api/familyStore';
+import { formToParentFields } from '../../../core/api/familyLogic';
 import StudentForm from '../components/StudentForm';
 import type { ParentChoice, StudentFormValues } from '../components/StudentForm';
 import type { Student } from '../../../types';
@@ -13,16 +17,30 @@ import DeleteConfirmation from '../../../shared/components/DeleteConfirmation';
 import Toast from '../../../shared/components/Toast';
 
 export default function StudentsListPage() {
+  const inst = useInstitution();
+  const { can, path } = usePortal();
+  const { actions: familyActions } = useFamily();
+  const { groups: classes, group, section } = useAcademicGroups();
+  const yearId = useCurrentSessionId();
   const students = useStudents();
+  const archivedStudents = useArchivedStudents();
+  const studentIdLabel = inst.profile === 'school' ? 'School student ID' : 'Student ID';
+  const canCreate = can('students.directory.create').allowed;
+  const canArchive = can('students.directory.archive').allowed;
+  const canExport = can('students.directory.export').allowed;
+  const canView = can('students.profile.view').allowed;
   const [year] = useState(() => new Date().getFullYear());
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedClass, setSelectedClass] = useState('all');
+  const [showArchived, setShowArchived] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [selectedStudent, setSelectedStudent] = useState<Student | null>(null);
   const [toast, setToast] = useState({ show: false, type: 'success' as 'success' | 'error', message: '' });
 
-  const filteredStudents = students.filter(student => {
+  const viewingArchive = canArchive && showArchived;
+  const visibleStudents = viewingArchive ? archivedStudents : students;
+  const filteredStudents = visibleStudents.filter(student => {
     const matchesSearch =
       student.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       student.admissionNumber.toLowerCase().includes(searchTerm.toLowerCase());
@@ -40,10 +58,11 @@ export default function StudentsListPage() {
   };
 
   const handleAddStudent = (form: StudentFormValues, parent: ParentChoice) => {
+    if (!canCreate) return;
     const fullName = `${form.firstName} ${form.lastName}`.trim();
-    const id = `student-${Date.now()}`;
+    const id = `student-${randomRecordId()}`;
     const today = new Date().toISOString().slice(0, 10);
-    studentActions.add({
+    const added = studentActions.addMany(inst.id, [{
       id,
       admissionNumber: form.admissionNumber,
       firstName: form.firstName,
@@ -59,13 +78,17 @@ export default function StudentsListPage() {
       email: form.email.trim() || undefined,
       phone: form.phone.trim() || undefined,
       admissionDate: today,
-      academicSessionId: 'session-1',
+      academicSessionId: yearId,
       classId: form.classId,
       sectionId: form.sectionId,
       rollNumber: form.rollNumber,
       status: 'active',
       parentId: '',
-    });
+    }]);
+    if (!added) {
+      setToast({ show: true, type: 'error', message: 'This student ID is already in use.' });
+      return;
+    }
     let note = '';
     if (parent.kind === 'new') {
       familyActions.createAndLink(id, formToParentFields(parent.values));
@@ -75,19 +98,19 @@ export default function StudentsListPage() {
       note = ' Linked to the chosen family.';
     }
     setShowAddModal(false);
-    setToast({ show: true, type: 'success', message: `${fullName} was added with school student ID ${form.admissionNumber}.${note}` });
+    setToast({ show: true, type: 'success', message: `${fullName} was added with student ID ${form.admissionNumber}.${note}` });
   };
   const handleDeleteStudent = () => {
-    if (!selectedStudent) return;
-    studentActions.remove(selectedStudent.id);
-    setToast({ show: true, type: 'success', message: `${selectedStudent.fullName} was removed.` });
+    if (!selectedStudent || !canArchive) return;
+    studentActions.remove(inst.id, selectedStudent.id);
+    setToast({ show: true, type: 'success', message: `${selectedStudent.fullName} was archived.` });
     setSelectedStudent(null);
   };
   const handleExport = () => {
-    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
-    const header = ['School student ID', 'Name', 'Class', 'Section', 'Roll number', 'Gender', 'Status'];
+    if (!canExport) return;
+    const header = [studentIdLabel, 'Name', group, section, 'Roll number', 'Gender', 'Status'];
     const rows = filteredStudents.map((student) => [student.admissionNumber, student.fullName, getClassName(student.classId), getSectionName(student.classId, student.sectionId), student.rollNumber, student.gender, student.status]);
-    const text = [header, ...rows].map((row) => row.map((cell) => quote(String(cell ?? ''))).join(',')).join('\n');
+    const text = [header, ...rows].map((row) => row.map((cell) => csvCell(String(cell ?? ''))).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
@@ -99,15 +122,18 @@ export default function StudentsListPage() {
   return (
     <div className="p-6 space-y-6">
       {/* Page Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-charcoal-950">Students</h1>
-          <p className="text-sm text-charcoal-600 mt-1">Manage all student records</p>
+          <p className="text-sm text-charcoal-600 mt-1">{inst.name}</p>
         </div>
-        <button type="button" className="btn-primary flex items-center gap-2" onClick={() => setShowAddModal(true)}>
-          <Plus size={20} />
-          Add Student
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          {can('students.directory.import').allowed && <Link to={path('students/import')} className="btn-secondary">Import students</Link>}
+          {canCreate && <button type="button" className="btn-primary flex items-center gap-2" onClick={() => setShowAddModal(true)}>
+            <Plus size={20} aria-hidden="true" />
+            Add Student
+          </button>}
+        </div>
       </div>
 
       {/* Filters */}
@@ -119,7 +145,7 @@ export default function StudentsListPage() {
             <input
               type="text"
               aria-label="Search students"
-              placeholder="Search by name or school student ID..."
+              placeholder="Search by name or student ID…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="input pl-10"
@@ -128,12 +154,12 @@ export default function StudentsListPage() {
 
           {/* Class Filter */}
           <select
-            aria-label="Filter by class"
+            aria-label={`Filter by ${group.toLowerCase()}`}
             value={selectedClass}
             onChange={(e) => setSelectedClass(e.target.value)}
             className="input"
           >
-            <option value="all">All Classes</option>
+            <option value="all">All groups</option>
             {classes.map(cls => (
               <option key={cls.id} value={cls.id}>
                 {cls.name}
@@ -142,11 +168,15 @@ export default function StudentsListPage() {
           </select>
 
           {/* Export Button */}
-          <button type="button" onClick={handleExport} className="btn-secondary flex items-center justify-center gap-2">
+          <button type="button" disabled={!canExport} onClick={handleExport} className="btn-secondary flex items-center justify-center gap-2">
             <Download size={20} />
             Export
           </button>
         </div>
+        {canArchive && <label className="mt-4 inline-flex items-center gap-2 text-sm text-charcoal-700">
+          <input type="checkbox" checked={viewingArchive} onChange={(event) => setShowArchived(event.target.checked)} />
+          Show archived students
+        </label>}
       </div>
 
       {/* Stats */}
@@ -183,13 +213,13 @@ export default function StudentsListPage() {
             <thead className="bg-warm-50 border-b border-warm-200">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-charcoal-700 uppercase tracking-wider">
-                  School student ID
+                  {studentIdLabel}
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-charcoal-700 uppercase tracking-wider">
                   Student Name
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-charcoal-700 uppercase tracking-wider">
-                  Class
+                  {group}
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-charcoal-700 uppercase tracking-wider">
                   Roll No.
@@ -238,25 +268,29 @@ export default function StudentsListPage() {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm">
                     <div className="flex items-center gap-2">
-                      <Link
-                        to={`/students/${student.id}`}
+                      {canView && !viewingArchive && <Link
+                        to={path(`students/${student.id}`)}
                         className="p-2 hover:bg-warm-100 rounded-lg transition-colors"
                         title="View"
                         aria-label={`View ${student.fullName}`}
                       >
                         <Eye size={16} className="text-charcoal-600" />
-                      </Link>
-                      <button
+                      </Link>}
+                      {canArchive && !viewingArchive && <button
                         onClick={() => {
                           setSelectedStudent(student);
                           setShowDeleteConfirm(true);
                         }}
                         className="p-2 hover:bg-red-50 rounded-lg transition-colors"
-                        title="Delete"
-                        aria-label={`Delete ${student.fullName}`}
+                        title="Archive"
+                        aria-label={`Archive ${student.fullName}`}
                       >
-                        <Trash2 size={16} className="text-red-600" />
-                      </button>
+                        <Archive size={16} className="text-red-600" aria-hidden="true" />
+                      </button>}
+                      {viewingArchive && <button type="button" className="btn-secondary" aria-label={`Restore ${student.fullName}`} onClick={() => {
+                        studentActions.restore(inst.id, student.id);
+                        setToast({ show: true, type: 'success', message: `${student.fullName} was restored.` });
+                      }}><ArchiveRestore size={16} aria-hidden="true" /></button>}
                     </div>
                   </td>
                 </tr>
@@ -268,28 +302,30 @@ export default function StudentsListPage() {
         {/* Pagination */}
         <div className="px-6 py-4 border-t border-warm-200 flex items-center justify-between">
           <p className="text-sm text-charcoal-600">
-            Showing all {filteredStudents.length} of {students.length} students
+            Showing {filteredStudents.length} of {visibleStudents.length} {viewingArchive ? 'archived ' : ''}students
           </p>
         </div>
       </div>
 
       {/* Add Student Modal */}
       <Modal
-        isOpen={showAddModal}
+        isOpen={canCreate && showAddModal}
         onClose={() => setShowAddModal(false)}
         title="Add New Student"
         size="lg"
       >
-        <StudentForm mode="add" students={students} nextCode={nextStudentCode(students, year)} onSubmit={handleAddStudent} onCancel={() => setShowAddModal(false)} />
+        <StudentForm mode="add" students={students} nextCode={studentActions.nextCode(inst.id, year)} onSubmit={handleAddStudent} onCancel={() => setShowAddModal(false)} />
       </Modal>
 
       {/* Delete Confirmation */}
       <DeleteConfirmation
-        isOpen={showDeleteConfirm}
+        isOpen={canArchive && showDeleteConfirm}
         onClose={() => setShowDeleteConfirm(false)}
         onConfirm={handleDeleteStudent}
-        title="Delete Student"
-        message="Are you sure you want to delete this student? This will remove all associated records."
+        title="Archive student"
+        message="The student will move out of the active directory. You can restore this record later."
+        confirmLabel="Archive"
+        warning=""
         itemName={selectedStudent?.fullName}
       />
 

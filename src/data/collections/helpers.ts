@@ -17,6 +17,11 @@ export const f = {
   bool: mk('boolean'),
   staff: mk('staff'),
   inst: mk('institution'),
+  student: mk('student'),
+  placement: (key: string, label: string, institutionField: string, o: Opts = {}): FieldDef =>
+    ({ key, label, type: 'placement', placementInstitution: institutionField, ...o }),
+  ref: (key: string, label: string, collection: string, titleField: string, o: Opts = {}): FieldDef =>
+    ({ key, label, type: 'record', reference: { collection, label: titleField }, ...o }),
   sel: (key: string, label: string, list: Array<string | [string, string]>, o: Opts = {}): FieldDef => ({ key, label, type: 'select', options: options(list), ...o }),
   money: (key: string, label: string, o: Opts = {}): FieldDef => ({ key, label, type: 'number', money: true, min: 0, ...o }),
 };

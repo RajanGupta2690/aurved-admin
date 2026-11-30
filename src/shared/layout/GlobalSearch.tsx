@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Search } from 'lucide-react';
-import { useStudents } from '../../core/api/studentStore';
+import { useStudents } from '../../core/api/studentQueries';
 import { useStore } from '../../core/api/persistedStore';
 import { inboxStore } from '../../core/api/inboxStore';
 import { usePortal } from '../../core/context/portalContext';
@@ -20,8 +20,9 @@ interface Result {
 
 /** Search over what this person may open. Ctrl or Cmd plus K opens it from anywhere. */
 export default function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const demoStudents = useStudents();
-  const { scope, inst, org, feature, can, path, persona, organizations, institutions } = usePortal();
+  const students = useStudents();
+  const portal = usePortal();
+  const { scope, inst, org, can, canIn, path, persona, organizations, institutions } = portal;
   const inbox = useStore(inboxStore);
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
@@ -31,7 +32,7 @@ export default function GlobalSearch({ open, onClose }: { open: boolean; onClose
     const text = query.trim().toLowerCase();
     if (text.length < 1) return [];
     const found: Result[] = [];
-    ROUTES.filter((def) => (def.scope === 'both' || def.scope === scope) && !def.path.includes(':') && feature(def.feature).available && can(`${def.feature}.view`).allowed)
+    ROUTES.filter((def) => (def.scope === 'both' || def.scope === scope) && !def.path.includes(':') && can(`${def.feature}.view`).allowed && !def.requires?.(portal))
       .filter((def) => def.title.toLowerCase().includes(text))
       .forEach((def) => found.push({ id: `s-${def.id}`, group: 'Screens', label: def.title, hint: def.group, to: path(def.path.replace(/\/?\*$/, '')) }));
 
@@ -40,8 +41,8 @@ export default function GlobalSearch({ open, onClose }: { open: boolean; onClose
       .slice(0, 5)
       .forEach((candidate) => found.push({ id: `i-${candidate.id}`, group: 'Institutions', label: candidate.name, hint: candidate.city, to: `/inst/${candidate.id}` }));
 
-    if (inst && feature('students.directory').available && can('students.directory.view').allowed) {
-      demoStudents
+    if (inst && can('students.profile.view').allowed) {
+      students
         .filter((student) => `${student.fullName} ${student.admissionNumber}`.toLowerCase().includes(text))
         .slice(0, 5)
         .forEach((student) => found.push({ id: `st-${student.id}`, group: 'Students', label: student.fullName, hint: student.admissionNumber, to: path(`students/${student.id}`) }));
@@ -49,11 +50,11 @@ export default function GlobalSearch({ open, onClose }: { open: boolean; onClose
 
     const covered = scope === 'inst' && inst ? [inst.id] : institutions.filter((candidate) => candidate.orgId === org.id).map((candidate) => candidate.id);
     inbox
-      .filter((item) => covered.includes(item.instId) && item.kind !== 'notification' && `${item.title} ${item.detail}`.toLowerCase().includes(text))
+      .filter((item) => covered.includes(item.instId) && canIn('inbox.tasks.view', item.instId).allowed && item.kind !== 'notification' && `${item.title} ${item.detail}`.toLowerCase().includes(text))
       .slice(0, 4)
       .forEach((item) => found.push({ id: `t-${item.id}`, group: 'Tasks and approvals', label: item.title, hint: item.status, to: `/inst/${item.instId}/inbox` }));
     return found.slice(0, 14);
-  }, [query, scope, inst, org.id, feature, can, path, persona, organizations, institutions, inbox, demoStudents]);
+  }, [query, portal, scope, inst, org.id, can, canIn, path, persona, organizations, institutions, inbox, students]);
 
   const close = () => {
     setQuery('');

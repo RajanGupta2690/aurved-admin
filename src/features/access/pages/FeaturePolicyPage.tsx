@@ -32,6 +32,8 @@ function shortState(resolution: ReturnType<typeof resolveFeature>): { text: stri
   switch (resolution.reason) {
     case 'not_in_plan':
       return { text: 'Not in plan', tone: 'warning' };
+    case 'hidden_by_platform':
+      return { text: 'Disabled by AURVED', tone: 'warning' };
     case 'locked_by_policy':
       return { text: 'Locked', tone: 'danger' };
     case 'disabled_locally':

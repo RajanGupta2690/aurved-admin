@@ -2,15 +2,18 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Plus, Trash2 } from 'lucide-react';
 import { useStore } from '../../../core/api/persistedStore';
-import { accessStore } from '../../../core/api/stores';
+import { accessStore, featureConfigStore } from '../../../core/api/stores';
 import { snapshot } from '../../../core/api/worldStore';
 import { usePortal } from '../../../core/context/portalContext';
-import { permissionRows } from '../../../core/access/matrix';
+import { institutionPermissionRows } from '../../../core/access/matrix';
+import { evaluate } from '../../../core/access/engine';
+import { organizationFeatureConfig } from '../../../core/features/effective';
+import { resolveFeature } from '../../../core/features/resolve';
 import { rolesOf } from '../../../core/org/accessOps';
-import { formatDate } from '../../../core/org/rules';
+import { formatDate, isExternal } from '../../../core/org/rules';
 import { CATEGORY_LABEL, DOCUMENT_TYPES, EMPLOYMENT_LABEL, isExited, STATUS_LABEL } from '../../../core/staff/model';
 import type { EmploymentType, Experience, Qualification, StaffDocument, StaffMember } from '../../../core/staff/model';
-import { createAccount, documentGaps, saveStaffLists, setStaffGrants, setStaffRoles, setStaffStatus, updateStaff, workloadOf } from '../../../core/staff/ops';
+import { createAccount, documentGaps, saveStaffLists, setStaffGrants, setStaffOrganizationRoles, setStaffRoles, setStaffStatus, updateStaff, workloadOf } from '../../../core/staff/ops';
 import PageContainer from '../../../shared/layout/PageContainer';
 import { Badge, StatusBadge } from '../../../shared/ui/Badge';
 import Button from '../../../shared/ui/Button';
@@ -48,7 +51,9 @@ function Profile({ member, events }: { member: StaffMember; events: Array<{ id: 
   const navigate = useNavigate();
   const apply = useApply();
   const [params] = useSearchParams();
-  const [tab, setTab] = useState(() => (['overview', 'responsibilities', 'employment', 'background', 'documents', 'access', 'activity'].includes(params.get('tab') ?? '') ? (params.get('tab') as string) : 'overview'));
+  const [selectedTab, setTab] = useState(() => (['overview', 'responsibilities', 'employment', 'background', 'documents', 'access', 'activity'].includes(params.get('tab') ?? '') ? (params.get('tab') as string) : 'overview'));
+  const canViewAccess = can('staff.access.view').allowed;
+  const tab = selectedTab === 'access' && !canViewAccess ? 'overview' : selectedTab;
   const [exiting, setExiting] = useState<StaffMember | null>(null);
   const [transferring, setTransferring] = useState<StaffMember | null>(null);
   const [leave, setLeave] = useState<'on_leave' | 'active' | null>(null);
@@ -102,7 +107,7 @@ function Profile({ member, events }: { member: StaffMember; events: Array<{ id: 
           { id: 'employment', label: 'Employment' },
           { id: 'background', label: 'Qualifications and experience' },
           { id: 'documents', label: 'Documents', badge: gaps.length > 0 ? `${gaps.length} missing` : undefined },
-          { id: 'access', label: 'Access' },
+          ...(canViewAccess ? [{ id: 'access', label: 'Access' }] : []),
           { id: 'activity', label: 'Activity', badge: events.length },
         ]}
       />
@@ -183,9 +188,7 @@ function Profile({ member, events }: { member: StaffMember; events: Array<{ id: 
       <TabPanel id="documents" value={tab}>
         <DocumentsTab member={member} canEdit={canEdit} gaps={gaps} />
       </TabPanel>
-      <TabPanel id="access" value={tab}>
-        <AccessTab member={member} />
-      </TabPanel>
+      {canViewAccess && <TabPanel id="access" value={tab}><AccessTab member={member} /></TabPanel>}
       <TabPanel id="activity" value={tab}>
         <Card title="Activity" description="Everything that changed on this record.">
           <Timeline items={events.map((event) => ({ id: event.id, title: event.summary, meta: `${event.byName} · ${formatDate(event.at)}` }))} empty="Nothing recorded yet." />
@@ -338,23 +341,29 @@ function DocumentsTab({ member, canEdit, gaps }: { member: StaffMember; canEdit:
   );
 }
 
-const PERMISSION_OPTIONS = permissionRows().flatMap((row) => row.actions.map((action) => ({ value: `${row.featureKey}.${action}`, label: `${row.moduleLabel}: ${row.featureLabel}, ${action}` })));
-
 function AccessTab({ member }: { member: StaffMember }) {
-  const { can, path } = usePortal();
+  const { can, feature, org, path, persona } = usePortal();
   const { inst } = useInstStaff();
   const { roles, personas } = useStore(accessStore);
+  const configs = useStore(featureConfigStore);
   const apply = useApply();
   const [error, setError] = useState('');
   const person = personas.find((item) => item.id === member.accountId);
   const membership = person?.memberships.find((item) => item.scope.type === 'inst' && item.scope.id === inst.id && !item.delegationId);
-  const usable = rolesOf(roles, inst.orgId).filter((role) => role.level === 'inst');
+  const usable = rolesOf(roles, inst.orgId, false, inst.id).filter((role) => role.level === 'inst');
   const [chosen, setChosen] = useState<string[]>(membership?.roleIds ?? []);
   const [grants, setGrants] = useState<string[]>(membership?.grants ?? []);
   const [denies, setDenies] = useState<string[]>(membership?.denies ?? []);
   const [grantPick, setGrantPick] = useState('');
   const [denyPick, setDenyPick] = useState('');
   const canEdit = can('staff.access.edit').allowed && !isExited(member.employment.status);
+  const canManageOrganizationRoles = !org.implicit && !isExternal(inst)
+    && resolveFeature(organizationFeatureConfig(configs, org.id), null, 'staff.access').available
+    && evaluate(persona, roles, 'staff.access.edit', { orgId: org.id }).allowed;
+  const options = institutionPermissionRows()
+    .filter((row) => feature(row.featureKey).available)
+    .flatMap((row) => row.actions.map((action) => ({ value: `${row.featureKey}.${action}`, label: `${row.moduleLabel}: ${row.featureLabel}, ${action}` })))
+    .filter((option) => can(option.value).allowed);
 
   const toggle = (id: string, on: boolean) => setChosen(on ? [...chosen, id] : chosen.filter((item) => item !== id));
   const run = (operation: Parameters<typeof apply>[0], done: string) => {
@@ -382,7 +391,7 @@ function AccessTab({ member }: { member: StaffMember }) {
   return (
     <div className="grid gap-6">
       {error && <Alert tone="danger">{error}</Alert>}
-      <Card title="Roles" description={`STF-18 to STF-20. ${person.name} signs in as ${person.email}.`} actions={<Link to={`${path('access-explainer')}?person=${person.id}&place=${inst.id}`} className="text-sm font-medium text-primary-700 hover:underline">Why can they do what they can?</Link>}>
+      <Card title="Institution roles" description={`Assign roles to ${person.name} at ${inst.shortName}.`} actions={<Link to={`${path('access-explainer')}?person=${person.id}&place=${inst.id}`} className="text-sm font-medium text-primary-700 hover:underline">Explain access</Link>}>
         <div className="mb-4 grid gap-2 sm:grid-cols-2">
           {usable.map((role) => (
             <CheckboxField key={role.id} label={role.name} hint={role.description} checked={chosen.includes(role.id)} onChange={(checked) => toggle(role.id, checked)} disabled={!canEdit} />
@@ -392,10 +401,14 @@ function AccessTab({ member }: { member: StaffMember }) {
           Save roles
         </Button>
       </Card>
-      <Card title="Individual permissions" description="STF-21. Extra permissions for this person only, and denies that beat every role.">
+      {canManageOrganizationRoles && <OrganizationRoles member={member} current={person.memberships.find((item) => item.scope.type === 'org' && item.scope.id === org.id && !item.delegationId)?.roleIds ?? []} />}
+      <Card title="Individual permissions" description="Give specific actions to this person. Individual denies take precedence over roles and grants.">
+        <Button className="mb-4" disabled={!canEdit || options.every(({ value }) => grants.includes(value))} onClick={() => setGrants([...new Set([...grants, ...options.map(({ value }) => value)])])}>
+          Add all assignable permissions
+        </Button>
         <div className="grid gap-6 lg:grid-cols-2">
-          <PermissionList title="Extra permissions" items={grants} onRemove={(item) => setGrants(grants.filter((value) => value !== item))} pick={grantPick} onPick={setGrantPick} onAdd={() => grantPick && !grants.includes(grantPick) && (setGrants([...grants, grantPick]), setGrantPick(''))} disabled={!canEdit} />
-          <PermissionList title="Denied permissions" items={denies} onRemove={(item) => setDenies(denies.filter((value) => value !== item))} pick={denyPick} onPick={setDenyPick} onAdd={() => denyPick && !denies.includes(denyPick) && (setDenies([...denies, denyPick]), setDenyPick(''))} disabled={!canEdit} />
+          <PermissionList title="Extra permissions" options={options} items={grants} onRemove={(item) => setGrants(grants.filter((value) => value !== item))} pick={grantPick} onPick={setGrantPick} onAdd={() => options.some(({ value }) => value === grantPick) && !grants.includes(grantPick) && (setGrants([...grants, grantPick]), setGrantPick(''))} disabled={!canEdit} />
+          <PermissionList title="Denied permissions" options={options} items={denies} onRemove={(item) => setDenies(denies.filter((value) => value !== item))} pick={denyPick} onPick={setDenyPick} onAdd={() => options.some(({ value }) => value === denyPick) && !denies.includes(denyPick) && (setDenies([...denies, denyPick]), setDenyPick(''))} disabled={!canEdit} />
         </div>
         <div className="mt-4">
           <Button variant="primary" disabled={!canEdit} onClick={() => run((snap, now, actor) => setStaffGrants(snap, member.id, grants, denies, actor, now), 'Individual permissions saved.')}>
@@ -407,12 +420,37 @@ function AccessTab({ member }: { member: StaffMember }) {
   );
 }
 
-function PermissionList({ title, items, onRemove, pick, onPick, onAdd, disabled }: { title: string; items: string[]; onRemove: (item: string) => void; pick: string; onPick: (value: string) => void; onAdd: () => void; disabled: boolean }) {
+function OrganizationRoles({ member, current }: { member: StaffMember; current: string[] }) {
+  const { org, roles } = usePortal();
+  const apply = useApply();
+  const [selected, setSelected] = useState(current);
+  const [error, setError] = useState('');
+  const choices = rolesOf(roles, org.id).filter((role) => role.level === 'org');
+  const unchanged = current.length === selected.length && current.every((id) => selected.includes(id));
+  return (
+    <Card title="Organization roles" description={`Manage access at ${org.name} and the institutions it governs.`} actions={<Link to={`/org/${org.id}/roles`} className="text-sm font-medium text-primary-700 hover:underline">Manage role templates</Link>}>
+      {error && <Alert tone="danger" className="mb-4">{error}</Alert>}
+      <div className="mb-4 grid gap-2 sm:grid-cols-2">
+        {choices.map((role) => (
+          <CheckboxField key={role.id} label={role.name} hint={role.description} checked={selected.includes(role.id)} disabled={isExited(member.employment.status)} onChange={(checked) => setSelected((previous) => checked ? [...previous, role.id] : previous.filter((id) => id !== role.id))} />
+        ))}
+      </div>
+      <Button variant="primary" disabled={unchanged || isExited(member.employment.status)} onClick={() => {
+        const result = apply((snap, now, actor) => setStaffOrganizationRoles(snap, member.id, selected, actor, now), 'Organization roles saved.');
+        setError(result.ok ? '' : result.error);
+      }}>
+        Save organization roles
+      </Button>
+    </Card>
+  );
+}
+
+function PermissionList({ title, options, items, onRemove, pick, onPick, onAdd, disabled }: { title: string; options: { value: string; label: string }[]; items: string[]; onRemove: (item: string) => void; pick: string; onPick: (value: string) => void; onAdd: () => void; disabled: boolean }) {
   return (
     <div>
       <h3 className="mb-2 text-sm font-semibold text-charcoal-900">{title}</h3>
       <div className="mb-3 flex items-end gap-2">
-        <SelectField className="flex-1" label={`Add to ${title.toLowerCase()}`} placeholder="Choose a permission" options={PERMISSION_OPTIONS} value={pick} onChange={onPick} disabled={disabled} />
+        <SelectField className="flex-1" label={`Add to ${title.toLowerCase()}`} placeholder="Choose a permission" options={options} value={pick} onChange={onPick} disabled={disabled} />
         <Button onClick={onAdd} disabled={disabled || !pick}>
           Add
         </Button>

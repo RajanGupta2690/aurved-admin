@@ -29,7 +29,8 @@ function CountBadge({ count, label }: { count: number; label: string }) {
 const iconButton = 'relative rounded-xl p-2 text-charcoal-700 hover:bg-warm-100';
 
 export default function Header({ onMenu, onSearch, onNotifications }: HeaderProps) {
-  const { path, sessionId, setSession, scope, inst } = usePortal();
+  const { path, sessionId, setSession, scope, inst, feature, can } = usePortal();
+  const mayOpen = (key: string) => feature(key).available && can(`${key}.view`).allowed;
   const world = useStore(worldStore);
   const inbox = useStore(inboxStore);
   const waiting = useCoveredInstitutionIds().reduce((sum, id) => sum + pendingCount(inbox, id), 0);
@@ -97,20 +98,20 @@ export default function Header({ onMenu, onSearch, onNotifications }: HeaderProp
       )}
 
       <nav aria-label="Quick links" className="flex items-center">
-        <Link to={path('calendar')} aria-label="Calendar" className={cn(iconButton, 'hidden md:block')}>
+        {mayOpen('calendar.events') && <Link to={path('calendar')} aria-label="Calendar" className={cn(iconButton, 'hidden md:block')}>
           <CalendarDays size={20} aria-hidden="true" />
-        </Link>
-        <Link to={path('inbox')} aria-label="Tasks and approvals" className={iconButton}>
+        </Link>}
+        {mayOpen('inbox.tasks') && <Link to={path('inbox')} aria-label="Tasks and approvals" className={iconButton}>
           <Inbox size={20} aria-hidden="true" />
           <CountBadge count={waiting} label="waiting" />
-        </Link>
-        <button type="button" onClick={onNotifications} aria-label="Notifications" className={iconButton}>
+        </Link>}
+        {mayOpen('inbox.tasks') && <button type="button" onClick={onNotifications} aria-label="Notifications" className={iconButton}>
           <Bell size={20} aria-hidden="true" />
           <CountBadge count={unread} label="unread" />
-        </button>
-        <Link to={path('help')} aria-label="Help" className={cn(iconButton, 'hidden md:block')}>
+        </button>}
+        {mayOpen('help.center') && <Link to={path('help')} aria-label="Help" className={cn(iconButton, 'hidden md:block')}>
           <CircleHelp size={20} aria-hidden="true" />
-        </Link>
+        </Link>}
       </nav>
 
       <ProfileMenu />

@@ -3,12 +3,16 @@ import { OPS_MODULES } from '../../data/collections/operations';
 import { SCHOOL_MODULES } from '../../data/collections/school';
 import { SERVICE_MODULES } from '../../data/collections/services';
 import { UNIVERSITY_MODULES } from '../../data/collections/university';
+import { EDUCATION_MODULES } from '../../data/collections/education';
+import { GROUP_MODULES } from '../../data/collections/groupOperations';
+import { COMPLIANCE_MODULE } from '../../data/collections/groupCompliance';
+import { SCHOOL_RESULT_MODULES } from '../../data/collections/schoolResults';
 import { DEFAULT_ACTIONS } from '../features/registry-types';
 import type { ModuleDef } from '../features/registry-types';
 import type { CollectionDef, ModuleGroup, RecordRow, RecordsState } from './types';
 
 /** Every module that is built from collections. The menu, the routes and the feature list all come from here. */
-export const RECORD_MODULES: ModuleGroup[] = [...SCHOOL_MODULES, ...SHARED_MODULES, ...COLLEGE_MODULES, ...OPS_MODULES, ...UNIVERSITY_MODULES, ...SERVICE_MODULES];
+export const RECORD_MODULES: ModuleGroup[] = [...SCHOOL_MODULES, ...SCHOOL_RESULT_MODULES, ...SHARED_MODULES, ...COLLEGE_MODULES, ...EDUCATION_MODULES, ...OPS_MODULES, ...UNIVERSITY_MODULES, ...GROUP_MODULES, COMPLIANCE_MODULE, ...SERVICE_MODULES];
 
 export const allCollections = (): CollectionDef[] => RECORD_MODULES.flatMap((module) => module.collections);
 export const collectionByKey = (key: string): CollectionDef | undefined => allCollections().find((def) => def.key === key);
@@ -28,7 +32,11 @@ export function recordFeatureModules(): ModuleDef[] {
         label: def.title,
         description: def.description,
         dependsOn: [`${module.key}.overview`, ...(def.dependsOn ?? [])],
-        actions: Array.from(new Set([...DEFAULT_ACTIONS, ...(def.actions ?? [])])),
+        actions: Array.from(new Set([
+          ...DEFAULT_ACTIONS,
+          ...(def.actions ?? []),
+          ...(def.statuses ?? []).flatMap((status) => status.needs ? [status.needs] : []),
+        ])),
       })),
     ],
   }));

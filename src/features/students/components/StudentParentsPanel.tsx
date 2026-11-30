@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Briefcase, Link2, Mail, MapPin, Pencil, Phone, ShieldAlert, Unlink, UserPlus, Users } from 'lucide-react';
-import { useStudents } from '../../../core/api/studentStore';
+import { usePortal } from '../../../core/context/portalContext';
+import { useStudents } from '../../../core/api/studentQueries';
 import { useFamily } from '../../../core/api/familyStore';
 import { getParentForStudent, parentFullLabel, parentPeople } from '../../../core/api/familyLogic';
 import type { ParentPerson } from '../../../core/api/familyLogic';
@@ -61,6 +62,9 @@ function PersonCard({ person }: { person: ParentPerson }) {
 /** Content of the Parent/Guardian tab on the student page. */
 export default function StudentParentsPanel({ student }: { student: Student }) {
   const allStudents = useStudents();
+  const { can } = usePortal();
+  const mayEdit = can('families.guardians.edit').allowed;
+  const mayCreate = can('families.guardians.create').allowed;
   const { family, actions } = useFamily();
   const [dialog, setDialog] = useState<DialogState>(null);
   const [toast, setToast] = useState<ToastState>({ show: false, message: '' });
@@ -91,7 +95,7 @@ export default function StudentParentsPanel({ student }: { student: Student }) {
           </p>
         </div>
 
-        {parent && (
+        {parent && mayEdit && (
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => setDialog({ kind: 'edit' })} className="btn-secondary flex items-center gap-2 text-sm">
               <Pencil size={16} aria-hidden="true" />
@@ -99,7 +103,7 @@ export default function StudentParentsPanel({ student }: { student: Student }) {
             </button>
             <button
               type="button"
-              onClick={() => setDialog({ kind: 'add', mode: 'existing' })}
+              disabled={!mayEdit} onClick={() => setDialog({ kind: 'add', mode: 'existing' })}
               className="btn-secondary flex items-center gap-2 text-sm"
             >
               <Link2 size={16} aria-hidden="true" />
@@ -125,13 +129,13 @@ export default function StudentParentsPanel({ student }: { student: Student }) {
             Add the parents here, or link a family that is already in the school if {student.firstName} has a brother or sister.
           </p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
-            <button type="button" onClick={() => setDialog({ kind: 'add', mode: 'new' })} className="btn-primary flex items-center gap-2">
+            <button type="button" disabled={!mayCreate} onClick={() => setDialog({ kind: 'add', mode: 'new' })} className="btn-primary flex items-center gap-2">
               <UserPlus size={18} aria-hidden="true" />
               Add parent
             </button>
             <button
               type="button"
-              onClick={() => setDialog({ kind: 'add', mode: 'existing' })}
+              disabled={!mayEdit} onClick={() => setDialog({ kind: 'add', mode: 'existing' })}
               className="btn-secondary flex items-center gap-2"
             >
               <Link2 size={18} aria-hidden="true" />

@@ -2,13 +2,14 @@ import type { Action } from '../access/match';
 import type { Actor, Snapshot } from '../org/model';
 import type { StaffMember } from '../staff/model';
 import type { Institution, ProfileKind } from '../org/types';
+import type { Student } from '../../types';
 
 /**
  * Records engine. A collection is a list of records with fields, rules, and optionally a status workflow.
  * One definition gives the screen, the saved data, the validation, the permissions and the history.
  * Every collection is a feature, so the plan, the organization policy and the switches apply to it.
  */
-export type FieldType = 'text' | 'longtext' | 'number' | 'date' | 'select' | 'email' | 'phone' | 'boolean' | 'staff' | 'institution';
+export type FieldType = 'text' | 'longtext' | 'number' | 'date' | 'select' | 'email' | 'phone' | 'boolean' | 'staff' | 'institution' | 'record' | 'student' | 'placement';
 
 export interface Option {
   value: string;
@@ -21,6 +22,8 @@ export interface FieldDef {
   type: FieldType;
   required?: boolean;
   options?: Option[];
+  reference?: { collection: string; label: string };
+  placementInstitution?: string;
   min?: number;
   max?: number;
   hint?: string;
@@ -44,11 +47,16 @@ export type StatusTone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' |
 export interface StatusDef {
   value: string;
   label: string;
+  actionLabel?: string;
   tone: StatusTone;
   /** Nothing can be edited once a record is here. */
   final?: boolean;
+  /** The record may progress or be returned for correction, but its reviewed fields are locked. */
+  locked?: boolean;
   /** Going into this status needs this permission on top of edit, for example approve. */
   needs?: Action;
+  /** An institution named on the record can decide this transition with a separate permission. */
+  institutionDecision?: { field: string; feature: string; from: string[] };
   /** A reason must be written to go into this status. */
   reason?: boolean;
 }
@@ -59,6 +67,7 @@ export interface RuleContext {
   others: RecordRow[];
   /** Current staff of the institution. Empty at organization level. */
   staff: StaffMember[];
+  students?: Student[];
   /** Institutions of the organization, for fields of type institution. */
   institutions: Institution[];
   today: string;
@@ -66,6 +75,8 @@ export interface RuleContext {
   related: Record<string, RecordRow[]>;
   isNew: boolean;
   status?: string;
+  previous?: RecordRow;
+  records?: RecordsState;
 }
 
 export interface CollectionDef {
@@ -93,12 +104,18 @@ export interface CollectionDef {
   rules?: (data: Record<string, unknown>, ctx: RuleContext) => string | null;
   /** Values the system works out from the others. Runs after the rules pass, on every save. */
   derive?: (data: Record<string, unknown>, ctx: RuleContext) => Record<string, unknown>;
+  /** Read-time values that depend on other rows of this collection. */
+  project?: (rows: RecordRow[]) => RecordRow[];
+  printPublished?: boolean;
+  /** Record saves and transitions in the audit log, optionally under a branch named by a field. */
+  auditChanges?: { institutionField?: string };
   /** Features (module.collection) that must be available for this one to work. */
   dependsOn?: string[];
   /** After a new record is saved: update other records that depend on it. */
   after?: (snap: Snapshot, row: RecordRow) => Snapshot;
   /** After a record moves to another status: update other records that depend on it. */
   afterStatus?: (snap: Snapshot, row: RecordRow, actor: Actor, now: string) => Snapshot;
+  checkStatus?: (snap: Snapshot, row: RecordRow, status: string, now: string, canIn: (permission: string, instId: unknown) => boolean) => string | null;
   /** Composite uniqueness, such as staff and month. */
   uniqueTogether?: Array<{ keys: string[]; message: string }>;
   /** Demo records. scopeId is an institution or organization id. */
@@ -136,6 +153,12 @@ export interface RecordRow {
   createdBy: string;
   updatedAt: string;
   history: RecordEvent[];
+  studentTransfer?: {
+    fromInstitution: string;
+    fromStudent: string;
+    toInstitution: string;
+    enrolment: Student;
+  };
 }
 
 export type RecordsState = Record<string, RecordRow[]>;

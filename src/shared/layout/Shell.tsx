@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import { usePortal } from '../../core/context/portalContext';
 import { SideSheet } from '../ui/Overlay';
 import Header from './Header';
 import SidebarContent from './Sidebar';
@@ -8,6 +9,8 @@ import NotificationDrawer from './NotificationDrawer';
 
 /** The frame of every screen: skip link, menu, header, and the page area. */
 export default function Shell() {
+  const { feature, can } = usePortal();
+  const canReadNotifications = feature('inbox.tasks').available && can('inbox.tasks.view').allowed;
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
@@ -60,7 +63,7 @@ export default function Shell() {
       </div>
 
       <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
-      <NotificationDrawer open={notificationsOpen} onClose={() => setNotificationsOpen(false)} />
+      {canReadNotifications && <NotificationDrawer open={notificationsOpen} onClose={() => setNotificationsOpen(false)} />}
     </div>
   );
 }

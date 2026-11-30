@@ -17,9 +17,9 @@ export interface PortalContextValue {
   /** Layers 1 to 3 for the current institution. Null at organization level. */
   featureConfig: FeatureConfig | null;
   feature: (featureKey: string) => FeatureResolution;
-  /** Layer 4. permission is module.feature.action. */
+  /** Effective feature availability and role permission for a module.feature.action key. */
   can: (permission: string) => AccessResult;
-  /** Layer 4 for another institution of this organization, for example a row in a table. */
+  /** Effective access for a specific institution, for example a row in a table. */
   canIn: (permission: string, instId: string) => AccessResult;
   /** Path inside the current context, for example path('students') gives /inst/inst-sunrise/students. */
   path: (sub?: string) => string;

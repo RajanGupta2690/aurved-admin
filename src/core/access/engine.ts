@@ -37,6 +37,7 @@ export interface RoleDef {
   system: boolean;
   /** Custom roles belong to the organization that made them. System roles have no owner. */
   ownerOrgId?: string;
+  ownerInstId?: string;
   archived?: boolean;
   scope?: RoleScope;
 }
@@ -54,6 +55,8 @@ export interface Membership {
   /** Who handed it over, for delegations. Shown as the source of an allow. */
   delegatedBy?: string;
   delegationId?: string;
+  /** Employment record that authorized this organization membership. */
+  staffId?: string;
 }
 
 export interface Persona {
@@ -94,6 +97,15 @@ function covers(membership: Membership, place: Place, today: string = isoToday()
   return place.instId !== undefined && membership.scope.id === place.instId;
 }
 
+function membershipRoles(membership: Membership, roles: RoleDef[], place: Place): RoleDef[] {
+  return membership.roleIds.flatMap((id) => {
+    const role = roles.find((item) => item.id === id);
+    if (!role || role.archived) return [];
+    if (role.ownerInstId && (role.ownerInstId !== place.instId || membership.scope.type !== 'inst')) return [];
+    return [role];
+  });
+}
+
 export function evaluate(persona: Persona, roles: RoleDef[], permission: string, place: Place, today: string = isoToday()): AccessResult {
   const applicable = persona.memberships.filter((membership) => covers(membership, place, today));
   if (applicable.length === 0) {
@@ -105,7 +117,7 @@ export function evaluate(persona: Persona, roles: RoleDef[], permission: string,
 
   let allowSource: string | undefined;
   for (const membership of applicable) {
-    const roleDefs = membership.roleIds.map((id) => roles.find((role) => role.id === id)).filter((role): role is RoleDef => Boolean(role));
+    const roleDefs = membershipRoles(membership, roles, place);
     const denies = [
       ...(membership.denies ?? []),
       ...roleDefs.flatMap((role) => role.permissions.filter((p) => p.startsWith('!')).map((p) => p.slice(1))),
@@ -136,9 +148,7 @@ export function dataScopeFor(persona: Persona, roles: RoleDef[], moduleKey: stri
   persona.memberships
     .filter((membership) => covers(membership, place))
     .forEach((membership) =>
-      membership.roleIds.forEach((id) => {
-        const role = roles.find((item) => item.id === id);
-        if (!role) return;
+      membershipRoles(membership, roles, place).forEach((role) => {
         const scope = roleScopeFor(role, moduleKey);
         if (best === null || SCOPE_ORDER.indexOf(scope) > SCOPE_ORDER.indexOf(best)) best = scope;
       }),
@@ -158,8 +168,7 @@ export function explainAccess(persona: Persona, roles: RoleDef[], permission: st
   const result = evaluate(persona, roles, permission, place);
   const steps: ExplainStep[] = [];
   const applicable = persona.memberships.filter((membership) => covers(membership, place));
-  const roleName = (id: string) => roles.find((role) => role.id === id)?.name ?? id;
-  const held = applicable.flatMap((membership) => membership.roleIds.map(roleName));
+  const held = applicable.flatMap((membership) => membershipRoles(membership, roles, place).map((role) => role.name));
   steps.push({
     label: 'Does the person hold a role here?',
     passed: applicable.length > 0,
@@ -173,10 +182,7 @@ export function explainAccess(persona: Persona, roles: RoleDef[], permission: st
   if (applicable.length > 0) {
     const denies = applicable.flatMap((membership) => [
       ...(membership.denies ?? []).map((pattern) => ({ pattern, from: `a direct deny for ${persona.name}` })),
-      ...membership.roleIds.flatMap((id) => {
-        const role = roles.find((item) => item.id === id);
-        return (role?.permissions ?? []).filter((p) => p.startsWith('!')).map((p) => ({ pattern: p.slice(1), from: `the role "${role?.name}"` }));
-      }),
+      ...membershipRoles(membership, roles, place).flatMap((role) => role.permissions.filter((p) => p.startsWith('!')).map((pattern) => ({ pattern: pattern.slice(1), from: `the role "${role.name}"` }))),
     ]);
     const hit = denies.find((item) => matchesAny([item.pattern], permission));
     steps.push({

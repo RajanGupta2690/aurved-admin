@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { snapshot } from '../../core/api/worldStore';
+import { useStore } from '../../core/api/persistedStore';
+import { recordsStore } from '../../core/api/stores';
+import { useStudents } from '../../core/api/studentQueries';
 import { usePortal } from '../../core/context/portalContext';
 import { ruleContext, saveRecord, validateData } from '../../core/records/ops';
+import { collectionByKey } from '../../core/records/registry';
+import { academicGroupsFor } from '../../core/education/academicGroups';
 import type { CollectionDef, FieldDef, RecordRow } from '../../core/records/types';
 import { isExited } from '../../core/staff/model';
 import Button from '../../shared/ui/Button';
@@ -25,14 +30,19 @@ function initial(def: CollectionDef, row?: RecordRow): Values {
 
 /** Create or change one record. Field messages come from the same rules the data layer enforces. */
 export default function RecordForm({ def, scopeId, row, open, onClose, onSaved }: { def: CollectionDef; scopeId: string; row?: RecordRow; open: boolean; onClose: () => void; onSaved?: (id: string) => void }) {
-  const { institutions } = usePortal();
+  const { institutions, can, canIn } = usePortal();
+  const records = useStore(recordsStore);
+  const students = useStudents();
   const apply = useApply();
   const [values, setValues] = useState<Values>(() => initial(def, row));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
   const staff = snapshot().staff.members.filter((member) => member.instId === scopeId && !isExited(member.employment.status));
   const set = (key: string, value: string | boolean) => {
-    setValues((previous) => ({ ...previous, [key]: value }));
+    setValues((previous) => {
+      const cleared = def.fields.filter((field) => field.placementInstitution === key).map((field) => [field.key, '']);
+      return { ...previous, ...Object.fromEntries(cleared), [key]: value };
+    });
     setErrors((previous) => ({ ...previous, [key]: '' }));
   };
 
@@ -68,6 +78,28 @@ export default function RecordForm({ def, scopeId, row, open, onClose, onSaved }
         return <SelectField key={field.key} placeholder="Choose" options={staff.map((member) => ({ value: member.id, label: member.person.fullName }))} value={value} onChange={(next) => set(field.key, next)} {...common} />;
       case 'institution':
         return <SelectField key={field.key} placeholder="Choose" options={institutions.filter((inst) => inst.id === scopeId || inst.orgId === scopeId).map((inst) => ({ value: inst.id, label: inst.name }))} value={value} onChange={(next) => set(field.key, next)} {...common} />;
+      case 'placement': {
+        const inst = institutions.find((item) => item.id === values[field.placementInstitution ?? ''] && item.orgId === scopeId);
+        const groups = inst && canIn('students.directory.create', inst.id).allowed ? academicGroupsFor(inst, records, true).groups : [];
+        const options = groups.flatMap((group) => group.sections.map((section) => ({ value: section.id, label: `${group.name} · ${section.name}` })));
+        return <SelectField key={field.key} placeholder={options.length ? 'Choose' : 'No available placements'} options={options} value={value} onChange={(next) => set(field.key, next)} {...common} />;
+      }
+      case 'student': {
+        const readable = can('students.directory.view').allowed;
+        const options = readable ? students.filter((student) => student.status === 'active' || student.id === value).map((student) => ({
+          value: student.id, label: `${student.fullName} · ${student.admissionNumber}`,
+        })) : [];
+        if (value && !options.some((item) => item.value === value)) options.unshift({ value: String(value), label: readable ? 'Unavailable student' : 'Restricted student' });
+        return <SelectField key={field.key} placeholder={options.length ? 'Choose' : 'No students available'} options={options} value={value} onChange={(next) => set(field.key, next)} {...common} disabled={common.disabled || !readable} />;
+      }
+      case 'record': {
+        const reference = field.reference!;
+        const target = collectionByKey(reference.collection);
+        const readable = target && can(`${target.module}.${target.key}.view`).allowed;
+        const options = (records[reference.collection] ?? []).filter((item) => item.scopeId === scopeId && ((!item.archived && readable) || item.id === row?.data[field.key]))
+          .map((item) => ({ value: item.id, label: readable ? String(item.data[reference.label] ?? item.id) : 'Restricted record' }));
+        return <SelectField key={field.key} placeholder={options.length ? 'Choose' : 'No records available'} options={options} value={value} onChange={(next) => set(field.key, next)} {...common} disabled={common.disabled || !readable} />;
+      }
       default:
         return <TextField key={field.key} type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : field.type === 'email' ? 'email' : field.type === 'phone' ? 'tel' : 'text'} min={field.min} max={field.max} autoFocus={index === 0 && !row} value={value} onChange={(next) => set(field.key, next)} {...common} />;
     }

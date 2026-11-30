@@ -4,6 +4,7 @@ import type { FeatureResolution } from '../../core/features/resolve';
 const LABEL: Record<string, { text: string; tone: Tone }> = {
   not_applicable: { text: 'Not for this type', tone: 'neutral' },
   not_in_plan: { text: 'Not in plan', tone: 'warning' },
+  hidden_by_platform: { text: 'Disabled by AURVED', tone: 'warning' },
   locked_by_policy: { text: 'Locked by organization', tone: 'danger' },
   disabled_locally: { text: 'Switched off', tone: 'neutral' },
   dependency_missing: { text: 'Needs another feature', tone: 'warning' },

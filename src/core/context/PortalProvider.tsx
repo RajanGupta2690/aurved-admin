@@ -5,15 +5,12 @@ import { accessStore, featureConfigStore, orgStore, prefsStore } from '../api/st
 import { useStore } from '../api/persistedStore';
 import { evaluate } from '../access/engine';
 import { isExternal } from '../org/rules';
-import { effectiveConfig } from '../features/effective';
+import { effectiveConfig, organizationFeatureConfig } from '../features/effective';
 import { resolveFeature } from '../features/resolve';
-import type { FeatureConfig } from '../features/resolve';
 import { PortalContext } from './portalContext';
 import type { PortalContextValue } from './portalContext';
 import { defaultPathFor } from './paths';
 import NotFoundPage from '../../features/portal/pages/NotFoundPage';
-
-const ORG_LEVEL_CONFIG: FeatureConfig = { entitlements: ['*'], policy: {}, local: {} };
 
 /** Reads the organization or institution from the URL and offers it, with the person and the rules, to every page below. */
 export default function PortalProvider({ scope, children }: { scope: 'inst' | 'org'; children: ReactNode }) {
@@ -39,8 +36,11 @@ export default function PortalProvider({ scope, children }: { scope: 'inst' | 'o
   const value = useMemo<PortalContextValue | null>(() => {
     if (!org || (scope === 'inst' && !inst)) return null;
     const config = inst ? effectiveConfig(configs, organizations, inst) : null;
+    const featureConfig = config ?? organizationFeatureConfig(configs, org.id);
     const place = { orgId: org.id, instId: inst?.id, external: inst ? isExternal(inst) : undefined };
     const base = scope === 'inst' ? `/inst/${inst?.id}` : `/org/${org.id}`;
+    const checkFeature = (permission: string, targetConfig: typeof featureConfig, profile: typeof inst) =>
+      resolveFeature(targetConfig, profile?.profile ?? null, permission.slice(0, permission.lastIndexOf('.')));
     return {
       scope,
       org,
@@ -52,11 +52,16 @@ export default function PortalProvider({ scope, children }: { scope: 'inst' | 'o
       organizations,
       institutions,
       featureConfig: config,
-      feature: (key) => resolveFeature(config ?? ORG_LEVEL_CONFIG, inst?.profile ?? null, key),
-      can: (permission) => evaluate(persona, roles, permission, place),
+      feature: (key) => resolveFeature(featureConfig, inst?.profile ?? null, key),
+      can: (permission) => {
+        const availability = checkFeature(permission, featureConfig, inst);
+        return availability.available ? evaluate(persona, roles, permission, place) : { allowed: false, detail: availability.detail ?? 'This feature is unavailable.' };
+      },
       canIn: (permission, instId) => {
         const target = institutions.find((candidate) => candidate.id === instId);
         if (!target) return { allowed: false, reason: 'no_membership', detail: 'This institution does not exist.' };
+        const availability = checkFeature(permission, effectiveConfig(configs, organizations, target), target);
+        if (!availability.available) return { allowed: false, detail: availability.detail ?? 'This feature is unavailable.' };
         return evaluate(persona, roles, permission, { orgId: target.orgId, instId: target.id, external: isExternal(target) });
       },
       path: (sub) => (sub ? `${base}/${sub.replace(/^\//, '')}` : base),

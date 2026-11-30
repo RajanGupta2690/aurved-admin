@@ -15,7 +15,6 @@ import type {
   CurriculumConfig,
   GradingScheme,
   HistoryEntry,
-  HistoryKind,
   LinkEvent,
   LinkRequest,
   OrgUnit,
@@ -51,7 +50,7 @@ export type Res<E extends object = object> = ({ ok: true; snap: Snapshot } & E) 
 const fail = (error: string): { ok: false; error: string } => ({ ok: false, error });
 
 // ---------- helpers
-export function record(snap: Snapshot, entry: { orgId: string; instId?: string; kind: HistoryKind; summary: string; reason?: string }, actor: Actor, now: string): Snapshot {
+export function record(snap: Snapshot, entry: Omit<HistoryEntry, 'id' | 'at' | 'byName'>, actor: Actor, now: string): Snapshot {
   const id = nextId(
     'hist',
     snap.world.history.map((item) => item.id),

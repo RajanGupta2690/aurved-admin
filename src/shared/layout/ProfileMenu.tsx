@@ -15,7 +15,7 @@ function initials(name: string): string {
 
 /** Account menu. Also holds the demo switch that lets you act as another person. */
 export default function ProfileMenu() {
-  const { persona, personas, switchPersona, path } = usePortal();
+  const { persona, personas, switchPersona, path, can } = usePortal();
 
   return (
     <Popover
@@ -44,14 +44,14 @@ export default function ProfileMenu() {
             <p className="text-xs text-charcoal-500">{persona.email}</p>
           </div>
           <div className="border-b border-warm-200 p-1">
-            <Link to={path('profile')} onClick={close} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-warm-50">
+            {can('profile.account.view').allowed && <Link to={path('profile')} onClick={close} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-warm-50">
               <Settings2 size={16} aria-hidden="true" />
               Profile and preferences
-            </Link>
-            <Link to={path('help')} onClick={close} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-warm-50">
+            </Link>}
+            {can('help.center.view').allowed && <Link to={path('help')} onClick={close} className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm hover:bg-warm-50">
               <CircleHelp size={16} aria-hidden="true" />
               Help centre
-            </Link>
+            </Link>}
           </div>
           <fieldset className="p-2">
             <legend className="px-2 pb-1 text-xs font-semibold uppercase tracking-wide text-primary-800">Demo: act as</legend>

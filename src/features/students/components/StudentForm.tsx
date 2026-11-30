@@ -1,7 +1,9 @@
 import { useId, useMemo, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { TriangleAlert } from 'lucide-react';
-import { classes } from '../../../data/mockData';
+import { Link } from 'react-router-dom';
+import { usePortal } from '../../../core/context/portalContext';
+import { useAcademicGroups } from '../academicGroups';
 import { useFamily } from '../../../core/api/familyStore';
 import { emptyParentForm, findDuplicateParents, isValidPhone, parentFullLabel, searchParents, validateParentForm } from '../../../core/api/familyLogic';
 import type { FormErrors, ParentFormValues } from '../../../core/api/familyLogic';
@@ -73,10 +75,15 @@ function Field({ label, error, hint, required, children, className = '' }: { lab
 
 /**
  * One form for adding and for changing a student. A new student gets the next school student ID.
- * The parents can be added now, linked to a family already in the school, or left for later.
+ * The parents can be added now, linked to a family already at this institution, or left for later.
  */
 export default function StudentForm({ mode, students, initial, nextCode = '', onSubmit, onCancel }: StudentFormProps) {
   const { family } = useFamily();
+  const { can, inst } = usePortal();
+  const { groups, group, section, setup, setupPath } = useAcademicGroups();
+  const school = inst?.profile === 'school';
+  const canLinkFamily = can('families.guardians.view').allowed && can('families.guardians.edit').allowed;
+  const canAddFamily = can('families.guardians.create').allowed && canLinkFamily;
   const [values, setValues] = useState<StudentFormValues>(() => ({
     firstName: initial?.firstName ?? '',
     lastName: initial?.lastName ?? '',
@@ -84,7 +91,7 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
     phone: initial?.phone ?? '',
     dateOfBirth: initial?.dateOfBirth ?? '',
     gender: initial?.gender ?? 'male',
-    classId: initial?.classId ?? classes[0]?.id ?? '',
+    classId: initial?.classId ?? groups[0]?.id ?? '',
     sectionId: initial?.sectionId ?? '',
     admissionNumber: initial?.admissionNumber ?? nextCode,
     rollNumber: initial?.rollNumber ?? '',
@@ -97,7 +104,7 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
   const [parentErrors, setParentErrors] = useState<FormErrors>({});
   const [familyQuery, setFamilyQuery] = useState('');
   const [familyId, setFamilyId] = useState('');
-  const selectedClass = classes.find((item) => item.id === values.classId);
+  const selectedClass = groups.find((item) => item.id === values.classId);
   const set = (patch: Partial<StudentFormValues>) => {
     setValues((current) => ({ ...current, ...patch }));
     setErrors((current) => ({ ...current, ...Object.fromEntries(Object.keys(patch).map((key) => [key, undefined])) }));
@@ -112,7 +119,8 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
     if (values.lastName.trim().length < 1) found.lastName = 'Enter the last name.';
     if (!values.dateOfBirth) found.dateOfBirth = 'Enter the date of birth.';
     else if (values.dateOfBirth > new Date().toISOString().slice(0, 10)) found.dateOfBirth = 'The date of birth cannot be in the future.';
-    if (!values.sectionId) found.sectionId = 'Choose the section.';
+    if (!selectedClass) found.classId = `Choose a ${group.toLowerCase()}.`;
+    else if (!selectedClass.sections.some((option) => option.id === values.sectionId)) found.sectionId = `Choose a ${section.toLowerCase()}.`;
     if (values.email.trim() && !EMAIL.test(values.email.trim())) found.email = 'Enter a valid email address.';
     if (values.phone.trim() && !isValidPhone(values.phone.trim())) found.phone = 'Enter 7 to 15 digits. A leading + is allowed.';
     const roll = values.rollNumber.trim();
@@ -120,12 +128,12 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
       found.rollNumber = 'Another student in this class and section has this roll number.';
     }
     let parent: ParentChoice = { kind: 'later' };
-    if (mode === 'add' && choice === 'new') {
+    if (mode === 'add' && canAddFamily && choice === 'new') {
       const problems = validateParentForm(parentValues);
       setParentErrors(problems);
       if (Object.values(problems).some(Boolean)) found.parent = 'Complete the parent details, or choose "Add later".';
       else parent = { kind: 'new', values: parentValues };
-    } else if (mode === 'add' && choice === 'existing') {
+    } else if (mode === 'add' && canLinkFamily && choice === 'existing') {
       if (!familyId) found.parent = 'Choose the family to link, or choose "Add later".';
       else parent = { kind: 'existing', parentId: familyId };
     }
@@ -143,7 +151,7 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
     <form onSubmit={submit} noValidate className="space-y-6">
       {mode === 'add' && (
         <div className="rounded-xl border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-charcoal-800">
-          School student ID: <span className="font-semibold text-charcoal-950">{values.admissionNumber}</span>. Parents are linked to the student with this ID.
+          {school ? 'School student ID' : 'Student ID'}: <span className="font-semibold text-charcoal-950">{values.admissionNumber}</span>
         </div>
       )}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -165,10 +173,17 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
             </select>
           )}
         </Field>
-        <Field label="Class" required>
-          {(id) => (
-            <select id={id} className="input" value={values.classId} onChange={(event) => set({ classId: event.target.value, sectionId: '' })}>
-              {classes.map((item) => (
+        {groups.length === 0 && (
+          <p className="md:col-span-2 rounded-lg bg-warm-50 p-3 text-sm">
+            Set up at least one {section.toLowerCase()} before adding a student.{' '}
+            {can(`${setup.replace('/', '.')}.view`).allowed && <Link to={setupPath} className="font-semibold text-primary-700 underline">Open academic setup</Link>}
+          </p>
+        )}
+        <Field label={group} required error={errors.classId}>
+          {(id, describedBy) => (
+            <select id={id} className="input" aria-describedby={describedBy} aria-invalid={!!errors.classId} value={values.classId} onChange={(event) => set({ classId: event.target.value, sectionId: '' })}>
+              <option value="">Choose {group.toLowerCase()}</option>
+              {groups.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
                 </option>
@@ -176,13 +191,13 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
             </select>
           )}
         </Field>
-        <Field label="Section" required error={errors.sectionId}>
+        <Field label={section} required error={errors.sectionId}>
           {(id, d) => (
             <select id={id} aria-required="true" aria-invalid={errors.sectionId ? true : undefined} aria-describedby={d} className="input" {...fieldProps('sectionId')}>
-              <option value="">Select section</option>
+              <option value="">Choose {section.toLowerCase()}</option>
               {selectedClass?.sections.map((item) => (
                 <option key={item.id} value={item.id}>
-                  Section {item.name}
+                  {item.name}
                 </option>
               ))}
             </select>
@@ -214,7 +229,7 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
         </Field>
       </div>
 
-      {mode === 'add' && (
+      {mode === 'add' && canLinkFamily && (
         <fieldset className="space-y-4 rounded-xl border border-warm-200 p-4" aria-describedby={errors.parent ? 'student-parent-error' : undefined}>
           <legend className="px-2 font-semibold text-charcoal-950">Parents and guardians</legend>
           <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
@@ -222,9 +237,9 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
               [
                 ['later', 'Add later'],
                 ['new', 'Add the parents now'],
-                ['existing', 'Link to a family already in the school'],
+                ['existing', 'Link to a family already at this institution'],
               ] as const
-            ).map(([value, label]) => (
+            ).filter(([value]) => value !== 'new' || canAddFamily).map(([value, label]) => (
               <label key={value} className="flex cursor-pointer items-center gap-2">
                 <input
                   type="radio"
@@ -240,13 +255,13 @@ export default function StudentForm({ mode, students, initial, nextCode = '', on
               </label>
             ))}
           </div>
-          {choice === 'later' && <p className="text-sm text-charcoal-600">You can add the parents later: from the Parents page with this school student ID, or from the Parent/Guardian tab of the student.</p>}
+          {choice === 'later' && <p className="text-sm text-charcoal-600">You can add the parents later: from the Parents page with this student ID, or from the Parent/Guardian tab of the student.</p>}
           {choice === 'new' && (
             <div className="space-y-4">
               {duplicates.length > 0 && (
                 <div role="status" className="flex gap-3 rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800">
                   <TriangleAlert size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
-                  <p>A record with the same phone or email exists: {duplicates.map((match) => parentFullLabel(match.parent)).join(', ')}. If this is a brother or sister, choose "Link to a family already in the school" instead.</p>
+                  <p>A record with the same phone or email exists: {duplicates.map((match) => parentFullLabel(match.parent)).join(', ')}. If this is a brother or sister, choose "Link to a family already at this institution" instead.</p>
                 </div>
               )}
               <ParentFormFields idPrefix="new-student-parent" values={parentValues} errors={parentErrors} onChange={(field, value) => { setParentValues((current) => ({ ...current, [field]: value })); setParentErrors((current) => ({ ...current, [field]: undefined, form: undefined })); setErrors((current) => ({ ...current, parent: undefined })); }} />

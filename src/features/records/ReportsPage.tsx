@@ -1,10 +1,11 @@
+import { csvCell } from '../../shared/ui/csvCell';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download } from 'lucide-react';
 import { useStore } from '../../core/api/persistedStore';
 import { recordsStore } from '../../core/api/stores';
 import { usePortal } from '../../core/context/portalContext';
-import { displayValue, featureKeyOf, isOverdue } from '../../core/records/ops';
+import { displayValue, featureKeyOf, isOverdue, projectRecords } from '../../core/records/ops';
 import { RECORD_MODULES } from '../../core/records/registry';
 import type { CollectionDef, ModuleGroup } from '../../core/records/types';
 import PageContainer from '../../shared/layout/PageContainer';
@@ -24,20 +25,15 @@ interface Row {
   archived: number;
 }
 
-const csvCell = (value: string) => {
-  const safe = /^[=+\-@]/.test(value) ? `'${value}` : value;
-  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
-
 /** Reports. Counts for every kind of record the person may see, and a download of each. */
 export default function ReportsPage() {
   const { scope, inst, org, can, feature, path } = usePortal();
   const state = useStore(recordsStore);
-  const { staffName, instName } = useNames();
+  const { staffName, instName, recordName, studentName } = useNames();
   const [today] = useState(() => new Date().toISOString().slice(0, 10));
   const scopeFor = (module: ModuleGroup) => (module.scope === 'org' ? org.id : inst?.id ?? org.id);
 
-  const rows: Row[] = RECORD_MODULES.filter((module) => (scope === 'org') === (module.scope === 'org')).flatMap((module) =>
+  const rows: Row[] = RECORD_MODULES.filter((module) => scope === module.scope && (!module.orgTypes || module.orgTypes.includes(org.type))).flatMap((module) =>
     module.collections
       .filter((def) => feature(featureKeyOf(def)).available && can(`${featureKeyOf(def)}.view`).allowed)
       .map((def) => {
@@ -48,9 +44,9 @@ export default function ReportsPage() {
   );
 
   const download = (row: Row) => {
-    const mine = (state[row.def.key] ?? []).filter((item) => item.scopeId === scopeFor(row.module) && !item.archived);
+    const mine = projectRecords(row.def, (state[row.def.key] ?? []).filter((item) => item.scopeId === scopeFor(row.module) && !item.archived));
     const header = [...row.def.fields.map((field) => field.label), ...(row.def.statuses ? ['Status'] : [])];
-    const lines = mine.map((item) => [...row.def.fields.map((field) => displayValue(row.def, field, item.data, staffName, instName)), ...(row.def.statuses ? [row.def.statuses.find((status) => status.value === item.status)?.label ?? ''] : [])]);
+    const lines = mine.map((item) => [...row.def.fields.map((field) => displayValue(row.def, field, item.data, staffName, instName, recordName(scopeFor(row.module)), studentName)), ...(row.def.statuses ? [row.def.statuses.find((status) => status.value === item.status)?.label ?? ''] : [])]);
     const text = [header, ...lines].map((line) => line.map(csvCell).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
     const link = document.createElement('a');
