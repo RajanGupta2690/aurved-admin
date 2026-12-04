@@ -1,0 +1,1 @@
+import{i as e,l as t,t as n}from"./jsx-runtime-DzXWLEhs.js";import{Nt as r}from"./index-RYrQTCp4.js";var i=n();function a(){let{path:n}=r(),{search:a,hash:o}=t();return(0,i.jsx)(e,{to:{pathname:n(`institution`),search:a,hash:o},replace:!0})}export{a as default};

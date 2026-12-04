@@ -1,0 +1,1 @@
+import{i as e}from"./persistedStore-BMAbP0fQ.js";import{Kt as t,Lt as n,Nt as r}from"./index-RYrQTCp4.js";function i(i){let{organizations:a}=r(),o=e(t);return i?n(o,a,i):null}function a(){return e(t)}export{a as n,i as t};

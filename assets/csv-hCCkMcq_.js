@@ -1,0 +1,3 @@
+function e(e){let t=[],n=[],r=``,i=!1,a=e.replace(/^\uFEFF/,``);for(let e=0;e<a.length;e++){let o=a[e];i?o===`"`&&a[e+1]===`"`?(r+=`"`,e++):o===`"`?i=!1:r+=o:o===`"`?i=!0:o===`,`?(n.push(r),r=``):o===`
+`||o===`\r`?(o===`\r`&&a[e+1]===`
+`&&e++,n.push(r),r=``,n.some(e=>e.trim()!==``)&&t.push(n),n=[]):r+=o}if(n.push(r),n.some(e=>e.trim()!==``)&&t.push(n),i)return{header:[],rows:[],error:`A quote was opened and never closed.`};if(t.length===0)return{header:[],rows:[],error:`The file is empty.`};let o=t[0].map(e=>e.trim().toLowerCase().replace(/\s+/g,`_`));return{header:o,rows:t.slice(1).map(e=>Object.fromEntries(o.map((t,n)=>{var r;return[t,((r=e[n])==null?``:r).trim()]})))}}export{e as t};

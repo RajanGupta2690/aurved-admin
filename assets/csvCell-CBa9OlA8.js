@@ -1,0 +1,1 @@
+function e(e){let t=/^(?:\t|\r|\n|\s*[=+@-])/.test(e)?`'${e}`:e;return/[",\r\n]/.test(t)?`"${t.replace(/"/g,`""`)}"`:t}export{e as t};
