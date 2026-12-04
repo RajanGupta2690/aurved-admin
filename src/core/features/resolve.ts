@@ -1,3 +1,4 @@
+import type { FeatureRelease } from '../platform/featureRollout';
 import { matchesAny } from '../access/match';
 import type { ProfileKind } from '../org/types';
 import { getFeature, getModuleOf, moduleAppliesTo } from './registry';
@@ -16,6 +17,7 @@ export interface FeatureConfig {
   entitlements: string[];
   /** Read-only overrides supplied by AURVED for this customer context. */
   platformHidden?: string[];
+  releases?: Record<string, FeatureRelease>;
   /** Set by a parent organization. */
   policy: Record<string, PolicyMode>;
   /** Set locally. A module key or a feature key mapped to false means switched off. */

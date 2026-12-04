@@ -64,6 +64,7 @@ export interface Persona {
   name: string;
   title: string;
   email: string;
+  onboardingApplicationId?: string;
   memberships: Membership[];
 }
 

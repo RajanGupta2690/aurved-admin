@@ -209,10 +209,13 @@ export interface UpgradeRequest {
   byName: string;
   toPlan: string;
   reason: string;
+  outcome?: 'approved' | 'rejected';
+  decisionReason?: string;
 }
 
 export interface BillingInfo {
   plan: string;
+  featureSelection?: string[];
   cycle: 'monthly' | 'annual';
   renewsOn: string;
   institutionsIncluded: number;

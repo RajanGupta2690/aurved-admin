@@ -3,8 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { studentActions, studentsAt } from '../api/studentStore';
 import { snapshot } from '../api/worldStore';
 import { getFeature } from '../features/registry';
+import { setStaffGrants } from '../staff/ops';
 import type { Actor, Snapshot } from '../org/model';
-import { projectRecords, saveRecord, setStatus } from './ops';
+import { projectRecords, saveRecord, setArchived, setStatus } from './ops';
 import { collectionByKey } from './registry';
 
 const now = '2026-11-27T10:00:00Z';
@@ -45,24 +46,54 @@ describe('education workflows', () => {
     expect(ranked.map((row) => [row.data.rank, row.data.percent])).toEqual([[2, 75], [1, 87.5]]);
   });
 
-  it('creates a school term report from reviewed marks under one approved rule version', () => {
-    const app = workflow(snapshot(), school, 'inst-sunrise');
-    const track = app.add('academictracks', { name: 'School track', authority: 'School', qualification: 'Term report', jurisdiction: 'IN', year: '2026–27', source: 'https://example.org/academic-policy' });
-    const rules = app.add('academicrules', { track, version: '2026.1', effective: '2026-04-01', scheme: 'marks', rules: 'Record marks by subject.', evidence: 'Reviewed example.' });
-    expect(app.move('academicrules', rules, 'reviewed').ok).toBe(true);
-    expect(app.move('academicrules', rules, 'active').ok).toBe(true);
-    const assessment = app.add('schoolassessments', { name: 'Unit test', subject: 'Maths', term: 'Term 1', date: '2026-10-01', maximum: 40, rules });
-    expect(app.move('schoolassessments', assessment, 'open').ok).toBe(true);
+  it('validates coaching counselling dates and closes a held session', () => {
+    const state = snapshot();
+    const app = workflow(state, institute, 'inst-lakeside');
+    const counsellor = state.staff.members.find((member) => member.instId === 'inst-lakeside')!.id;
+    const batch = app.add('coachingbatches', { name: 'Counselling test batch', course: 'Maths', start: '2026-11-20', end: '2027-02-05', schedule: 'Saturday 15:00', capacity: 2 });
+    const learner = app.add('coachingenrolments', { name: 'Test learner', code: 'COA-10', batch, joined: '2026-11-20' });
+    expect(() => app.add('coachingcounselling', { learner, counsellor, date: '2026-11-27', followup: '2026-11-26' })).toThrow('The follow-up must be on or after the session date.');
+    const future = app.add('coachingcounselling', { learner, counsellor, date: '2026-11-28' });
+    expect(app.move('coachingcounselling', future, 'held')).toMatchObject({ ok: false, error: 'Mark the session as held on or after the session date.' });
+    const session = app.add('coachingcounselling', { learner, counsellor, date: '2026-11-27', followup: '2026-12-04' });
+    expect(app.move('coachingcounselling', session, 'held').ok).toBe(true);
+    expect(app.move('coachingcounselling', session, 'closed').ok).toBe(true);
+  });
+
+  it.each([
+    { name: 'reviewed grades', bands: undefined, grade: 'A', expected: 'A' },
+    { name: 'configured grade bands', bands: '0 = C\n82.5 = B\n90 = A', grade: undefined, expected: 'B' },
+  ])('publishes school term reports with $name', ({ bands, grade, expected }) => {
+    const initial = snapshot();
+    const teacher = { id: 'p-sunrise-teacher', name: 'Sample teacher' };
+    const staff = initial.staff.members.find((member) => member.accountId === teacher.id)!;
+    const granted = setStaffGrants(initial, staff.id, ['schoolresults.schoolmarks.view', 'schoolresults.schoolmarks.create', 'schoolresults.schoolmarks.edit'], [], school, now);
+    if (!granted.ok) throw new Error(granted.error);
+    const setup = workflow(granted.snap, school, 'inst-sunrise');
+    const track = setup.add('academictracks', { name: 'School track', authority: 'School', qualification: 'Term report', jurisdiction: 'IN', year: '2026–27', source: 'https://example.org/academic-policy' });
+    const rule = { track, version: '2026.1', effective: '2026-04-01', scheme: 'marks', rules: 'Record marks by subject.', evidence: 'Reviewed example.' };
+    expect(() => setup.add('academicrules', { ...rule, gradeBands: '90 = A\n80 = B' })).toThrow('include a grade at 0');
+    const rules = setup.add('academicrules', { ...rule, gradeBands: bands });
+    expect(setup.move('academicrules', rules, 'reviewed').ok).toBe(true);
+    expect(setup.move('academicrules', rules, 'active').ok).toBe(true);
+    const assessment = setup.add('schoolassessments', { name: 'Unit test', subject: 'Maths', term: 'Term 1', date: '2026-10-01', maximum: 40, rules });
+    expect(setup.move('schoolassessments', assessment, 'open').ok).toBe(true);
     const student = studentsAt('inst-sunrise')[0].id;
-    const mark = app.add('schoolmarks', { student, assessment, score: 33 });
-    expect(app.move('schoolmarks', mark, 'reviewed').ok).toBe(true);
+    const entry = workflow(setup.state, teacher, 'inst-sunrise');
+    const mark = entry.add('schoolmarks', { student, assessment, score: 33 });
+    expect(entry.move('schoolmarks', mark, 'submitted').ok).toBe(true);
+    expect(entry.move('schoolmarks', mark, 'reviewed')).toMatchObject({ ok: false, error: 'Your role cannot move a record to "Reviewed".' });
+    const reviewer = workflow(entry.state, school, 'inst-sunrise');
+    expect(reviewer.move('schoolmarks', mark, 'reviewed').ok).toBe(true);
+    expect(workflow(reviewer.state, teacher, 'inst-sunrise').move('schoolmarks', mark, 'published').ok).toBe(false);
+    const app = reviewer;
     expect(app.move('schoolmarks', mark, 'published').ok).toBe(true);
-    const report = app.add('schoolreports', { student, term: 'Term 1', rules, grade: 'A' });
+    const report = app.add('schoolreports', { student, term: 'Term 1', rules, grade });
     expect(app.move('schoolreports', report, 'reviewed').ok).toBe(true);
     expect(app.move('schoolreports', report, 'published').ok).toBe(false);
     expect(app.move('schoolassessments', assessment, 'closed').ok).toBe(true);
     expect(app.move('schoolreports', report, 'published').ok).toBe(true);
-    expect(app.state.records.schoolreports.find((row) => row.id === report)?.data).toMatchObject({ count: 1, earned: 33, maximum: 40, breakdown: 'Maths · Unit test — 33 / 40' });
+    expect(app.state.records.schoolreports.find((row) => row.id === report)?.data).toMatchObject({ count: 1, earned: 33, maximum: 40, overallGrade: expected, breakdown: 'Maths · Unit test — 33 / 40' });
   });
 
   it('registers approval and publication permissions and blocks AURVED-hidden writes', () => {
@@ -92,7 +123,11 @@ describe('education workflows', () => {
     expect(app.move('higherresults', grade, 'reviewed').ok).toBe(true);
     expect(app.move('higherresults', grade, 'published').ok).toBe(true);
     const transcript = app.add('highertranscripts', { number: 'TR-1', student: applicant, semester });
-    expect(app.state.records.highertranscripts.find((row) => row.id === transcript)?.data).toMatchObject({ credits: 4, gpa: 3.75 });
+    expect(app.move('highertranscripts', transcript, 'reviewed').ok).toBe(true);
+    expect(app.move('highertranscripts', transcript, 'published').ok).toBe(true);
+    expect(app.state.records.highertranscripts.find((row) => row.id === transcript)?.data).toMatchObject({
+      credits: 4, gpa: 3.75, scale: 4, breakdown: 'CS101 · 4 credits · A (3.75 / 4)',
+    });
   });
 
   it('checks academic registration returns against an approved programme and published window', () => {
@@ -163,5 +198,11 @@ describe('education workflows', () => {
     if (!saved.ok) throw new Error(saved.error);
     expect(saveRecord(saved.snap, def, { scopeId, data }, actor, now).ok).toBe(false);
     expect(saved.snap.world.history[0]).toMatchObject({ orgId: scopeId, instId: 'inst-horizon-a', kind: 'record' });
+    const archived = setArchived(saved.snap, def, saved.recordId, true, actor, now, '  Policy retired  ');
+    if (!archived.ok) throw new Error(archived.error);
+    expect(archived.snap.world.history[0]).toMatchObject({ orgId: scopeId, instId: 'inst-horizon-a', action: 'Archived', reason: 'Policy retired' });
+    const restored = setArchived(archived.snap, def, saved.recordId, false, actor, now);
+    if (!restored.ok) throw new Error(restored.error);
+    expect(restored.snap.world.history[0]).toMatchObject({ orgId: scopeId, instId: 'inst-horizon-a', action: 'Restored' });
   });
 });

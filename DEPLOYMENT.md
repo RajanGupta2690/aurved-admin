@@ -1,5 +1,20 @@
 # AURVED Admin - Deployment Guide
 
+## Current test build
+
+Run `npm test` and `npm run deploy` to publish both demo panels on GitHub Pages. The deployment command runs the TypeScript and frontend build before publishing.
+
+- [Shared Institution Panel](https://rajangupta2690.github.io/aurved-admin/)
+- [AURVED Super Admin](https://rajangupta2690.github.io/aurved-admin/super-admin/)
+
+Use the same browser profile for both panels so they can share the demo records. Sign-up, sample documents, prices, and approvals are stored in the browser. Use sample data in these demo workspaces.
+
+## Panel source and domains
+
+The Institution Panel lives in `src/panels/institution`. Its business screens are grouped under `features`. Reusable UI and the plan selector live in `src/shared`. The AURVED Super Admin panel has a separate folder at `src/panels/super-admin`.
+
+The current Institution Panel build uses `/aurved-admin/` by default. For a dedicated root domain, build with `AURVED_INSTITUTION_BASE=/ npm run build:check` and configure the host to serve `index.html` for application routes. The two demo entry points share one origin. A separate production Super Admin domain requires a shared backend for authentication and data.
+
 ## 🚀 Deployment Options
 
 ### Option 1: Vercel (Recommended - Easiest)

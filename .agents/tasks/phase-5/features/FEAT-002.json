@@ -1,0 +1,43 @@
+{
+  "id": "FEAT-002",
+  "type": "feat",
+  "description": "Student Transfer Workflow: TransferService interface + mock adapter, 2 screens (StudentTransferWorkflow 5-step wizard, TransferApprovalQueue), mock transfer data with realistic state distribution, transfer state machine logic. Builds on FEAT-001 GroupService for branch references.",
+  "status": "pending",
+  "steps": [
+    "Create ITransferService interface in src/core/services/transfer.ts with methods: listPendingTransfers, listTransfers, initiateTransfer, checkClearance, approveTransfer, rejectTransfer, completeTransfer, getTransferHistory. Include TransferRequest type with step state machine (initiated → clearance_check → approved → transferred → completed) and clearance status (pending, cleared, hold).",
+    "Extend src/core/services/mock-adapter.ts with TransferServiceImpl class. Implement all interface methods using in-memory arrays. Include clearance check logic (mock logic: check for holds based on student record). State transitions validated per step. Realistic 20-50 transfer records with mixed states: initiated (30%), clearance_check (20%), approved (25%), transferred (15%), completed (10%).",
+    "Create mock transfer data in src/data/demo/transferData.ts: 20-50 transfer records per org with realistic scenarios (parent relocation, sibling transfer, performance, etc.). Include clearance holds (bullying concerns, fees pending) for 15% of records. Clearance notes and reason fields populated. Timestamps realistic (past 30 days).",
+    "Create src/features/organization/types/transfer.ts with TransferRequest, TransferStep, ClearanceStatus, TransferInitiateInput, TransferApproveInput types.",
+    "Create src/features/organization/hooks/useTransferWorkflow.ts: State machine for 5-step wizard (initiated, clearance_check, approved, transferred, completed). Track current step, form data per step, validation state. Methods: nextStep, previousStep, cancel, getStepData, setStepData. Emit onApprove callback.",
+    "Create src/features/organization/components/TransferStepperDialog.tsx: Modal with 5-step stepper header. Step 1: Student search + destination branch select. Step 2: Async clearance check with spinner, display result (green if cleared, yellow if hold with notes). Step 3: Transfer reason dropdown + optional notes textarea. Step 4: Review summary (student photo/name/ID, current branch, destination, reason). Step 5: Confirmation (ref number, next steps). Next/Previous buttons, Cancel closes with confirm. Keyboard navigable stepper (Arrow keys), Tab through form fields. Focus trap in modal.",
+    "Create src/features/organization/pages/StudentTransferPage.tsx: Page containing TransferStepperDialog. Launch button to open dialog. On completion, show success message with transfer reference number. Link to TransferApprovalQueue. Mobile responsive.",
+    "Create src/features/organization/pages/TransferApprovalQueuePage.tsx: Header showing pending approval count (badge). Table: Student name | From branch | To branch | Initiated date | Initiated by | Clearance status | Actions. Filter by destination branch, clearance status (pending/cleared/hold). Sort by initiated date (newest first), student name. Click row opens approval modal (left: student details with photo, right: transfer info + reason + clearance notes, bottom: Approve green button, Reject red button with required comment field). Approve removes row, shows toast. Reject removes row, shows toast. Multi-select rows + 'Approve Selected' batch action. Clearance status badges: Cleared (green), Pending (yellow), Hold (red).",
+    "Create src/features/organization/components/TransferApprovalModal.tsx: Shows student details (photo, ID, name, current/destination branches) and transfer info (reason, initiated by, initiated date, clearance status/notes). Approve/Reject buttons. Comment field (required for reject). Keyboard navigable, focus trap.",
+    "Create src/features/organization/components/ClearanceCheckCard.tsx: Displays clearance result (cleared or hold). If hold, show warning icon (yellow bg), heading 'Clearance Hold', notes from service. Styled with warning color (#f59e0b).",
+    "Create unit tests in src/features/organization/__tests__/: TransferServiceImpl.test.ts (test state transitions, clearance logic, listPendingTransfers filters by principal), useTransferWorkflow.test.ts (test stepper progression, validation, step data storage, cancel), StudentTransferPage.test.tsx (test stepper mount, Next advances step, Previous goes back, cancel closes), TransferApprovalQueue.test.tsx (test queue renders pending transfers, approve removes row, batch approve works), TransferApprovalModal.test.tsx (test Approve/Reject buttons, comment validation on reject).",
+    "Register 2 screens in src/core/routing/registry.ts: student-transfer (M12-04, path: 'transfers/initiate', org scope, Share2 icon, feature: 'org.transfers', nav: false), transfer-approvals (M12-05, path: 'transfers/approvals', org scope, CheckCircle icon, feature: 'org.transfers', nav: true). Lazy-loaded.",
+    "Add Phase 5 strings to src/strings/en.ts under phase5.transfer namespace: studentTransfer, initiateTransfer, pendingApprovals, clearanceCheck, transferReason, approveTransfer, rejectTransfer, transferApproved, clearanceHold (warning message).",
+    "Build and verify: npm run build (no TypeScript errors), npm run lint (oxlint clean), npx vitest run src/features/organization (all FEAT-002 tests pass). Manual: Dev server displays both screens, 5-step wizard functional (progress through steps, Next/Previous work), clearance check shows result correctly, approval queue removes rows on approve/reject, keyboard navigation Tab through form fields and buttons, focus copper color visible."
+  ],
+  "acceptance_criteria": [
+    "TransferService interface fully typed, mock adapter implements all methods with correct state transitions",
+    "5-step wizard stepper functional: student select → clearance check → reason → review → confirmation",
+    "Clearance check logic works (displays cleared or hold with notes)",
+    "Approval queue displays pending transfers, approve/reject updates state and removes from queue",
+    "Batch approve on multi-select works",
+    "All fields keyboard navigable, focus indicators visible",
+    "All text from strings/en.ts",
+    "Mobile responsive (stepper on mobile uses full-width steps)",
+    "Unit tests pass (TransferService, state machine, components)",
+    "Build succeeds, no TypeScript errors"
+  ],
+  "verification": [
+    "npm run build (succeeds, no errors)",
+    "npx vitest run src/features/organization/ (FEAT-002 tests pass)",
+    "npm run lint (oxlint clean)",
+    "npm run dev (dev server displays transfer screens at /org/:orgId/transfers/initiate and /org/:orgId/transfers/approvals)",
+    "Manual: Open StudentTransferPage, fill stepper form, clearance check spinner and result display correctly, complete transfer shows ref number; Open TransferApprovalQueue, select pending transfer, approve/reject updates UI, batch select and approve multiple works"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

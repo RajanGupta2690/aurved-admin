@@ -1,3 +1,4 @@
+import { PLATFORM_REVIEWER } from '../platform/operators';
 import {
   GRADING_SCHEMES,
   OPEN_LINK_STATUSES,
@@ -264,6 +265,7 @@ const STATUS_MOVES: Record<Institution['status'], Array<Institution['status']>> 
 export function setInstitutionStatus(snap: Snapshot, instId: string, status: Institution['status'], actor: Actor, now: string, reason?: string): Res {
   const inst = instOf(snap, instId);
   if (!inst) return fail('This institution does not exist.');
+  if (inst.platformStatus && actor.id !== PLATFORM_REVIEWER.id) return fail('AURVED manages this workspace status.');
   if (!STATUS_MOVES[inst.status].includes(status)) return fail(`An institution that is ${inst.status} cannot become ${status}.`);
   if ((status === 'suspended' || status === 'archived') && (reason ?? '').trim().length < 3) return fail('Write a reason.');
   const verb = status === 'active' ? (inst.status === 'pending' ? 'Approved' : 'Reactivated') : status === 'suspended' ? 'Suspended' : 'Archived';

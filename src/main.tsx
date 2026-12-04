@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
+import App from './panels/institution/App.tsx';
 import './index.css';
 
 // A new release removes the old files. A phone that still holds the old page gets one fresh reload instead of a blank screen.

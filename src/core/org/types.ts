@@ -62,6 +62,8 @@ export interface InstitutionRelationship {
 
 export interface Institution {
   id: string;
+  onboardingApplicationId?: string;
+  platformStatus?: 'suspended' | 'archived';
   orgId: string;
   name: string;
   shortName: string;

@@ -6,12 +6,16 @@ import type { Institution, OrgType, Organization, RelationshipType } from './typ
 /** Relationships where the parent organization runs the institution. Everything else is run independently. */
 const GOVERNED: RelationshipType[] = ['member', 'constituent', 'owned_campus'];
 
+export function isExternalRelationship(type: RelationshipType): boolean {
+  return !GOVERNED.includes(type);
+}
+
 /**
  * An affiliated, autonomous or partner institution keeps its own records.
  * The parent sees only what the institution agrees to share (see data sharing).
  */
 export function isExternal(inst: Pick<Institution, 'relationship'>): boolean {
-  return Boolean(inst.relationship) && !GOVERNED.includes(inst.relationship!.type);
+  return inst.relationship ? isExternalRelationship(inst.relationship.type) : false;
 }
 
 export function isGoverned(inst: Pick<Institution, 'relationship'>): boolean {

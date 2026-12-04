@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import type { ReactNode } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useNavigate, useParams } from 'react-router-dom';
+import { learnerSession } from '../api/onboardingStore';
 import { accessStore, featureConfigStore, orgStore, prefsStore } from '../api/stores';
 import { useStore } from '../api/persistedStore';
 import { evaluate } from '../access/engine';
@@ -10,7 +11,7 @@ import { resolveFeature } from '../features/resolve';
 import { PortalContext } from './portalContext';
 import type { PortalContextValue } from './portalContext';
 import { defaultPathFor } from './paths';
-import NotFoundPage from '../../features/portal/pages/NotFoundPage';
+import NotFoundPage from '../../panels/institution/features/portal/pages/NotFoundPage';
 
 /** Reads the organization or institution from the URL and offers it, with the person and the rules, to every page below. */
 export default function PortalProvider({ scope, children }: { scope: 'inst' | 'org'; children: ReactNode }) {
@@ -20,6 +21,7 @@ export default function PortalProvider({ scope, children }: { scope: 'inst' | 'o
   const configs = useStore(featureConfigStore);
   const { roles, personas } = useStore(accessStore);
   const prefs = useStore(prefsStore);
+  const learner = useStore(learnerSession);
 
   const inst = scope === 'inst' ? institutions.find((candidate) => candidate.id === params.instId) ?? null : null;
   const org = scope === 'inst' ? organizations.find((candidate) => candidate.id === inst?.orgId) : organizations.find((candidate) => candidate.id === params.orgId);
@@ -29,9 +31,10 @@ export default function PortalProvider({ scope, children }: { scope: 'inst' | 'o
   const currentInstId = inst?.id;
   const currentOrgId = org?.id;
   useEffect(() => {
+    if (learner !== null) return;
     if (currentInstId && prefs.lastInstId !== currentInstId) prefsStore.set((previous) => ({ ...previous, lastInstId: currentInstId, lastOrgId: currentOrgId ?? null }));
     else if (!currentInstId && currentOrgId && prefs.lastOrgId !== currentOrgId) prefsStore.set((previous) => ({ ...previous, lastOrgId: currentOrgId }));
-  }, [currentInstId, currentOrgId, prefs.lastInstId, prefs.lastOrgId]);
+  }, [currentInstId, currentOrgId, learner, prefs.lastInstId, prefs.lastOrgId]);
 
   const value = useMemo<PortalContextValue | null>(() => {
     if (!org || (scope === 'inst' && !inst)) return null;
@@ -73,6 +76,7 @@ export default function PortalProvider({ scope, children }: { scope: 'inst' | 'o
       setSession: (sessionId) => prefsStore.set((previous) => ({ ...previous, sessionId })),
       regionKey: `${prefs.locale}|${prefs.timeZone}|${prefs.currency}`,
       switchPersona: (personaId) => {
+        if (persona.onboardingApplicationId) return;
         const next = personas.find((candidate) => candidate.id === personaId);
         if (!next) return;
         prefsStore.set((previous) => ({ ...previous, personaId }));
@@ -81,6 +85,7 @@ export default function PortalProvider({ scope, children }: { scope: 'inst' | 'o
     };
   }, [scope, org, inst, persona, personas, roles, organizations, institutions, configs, prefs.campusByInst, prefs.sessionId, prefs.locale, prefs.timeZone, prefs.currency, navigate]);
 
+  if (learner !== null) return <Navigate to={learner ? '/learn' : '/auth/login'} replace />;
   if (!value) return <NotFoundPage standalone />;
   return <PortalContext.Provider value={value}>{children}</PortalContext.Provider>;
 }

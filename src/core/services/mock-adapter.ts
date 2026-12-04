@@ -30,6 +30,14 @@ import type {
   SchoolFilter,
 } from './school';
 import type {
+  IGroupService,
+  Branch,
+  BranchFilter,
+  BranchMetrics,
+  BranchMetricsComparison,
+  BulkAddResult,
+} from './group';
+import type {
   ListResponse,
   PaginationParams,
 } from './students';
@@ -508,6 +516,195 @@ class SchoolServiceImpl implements ISchoolService {
 }
 
 /**
+ * Group service implementation
+ */
+class GroupServiceImpl implements IGroupService {
+  data: Branch[];
+
+  constructor(data: Branch[]) {
+    this.data = data;
+  }
+
+  async listBranches(
+    filters?: BranchFilter & PaginationParams
+  ): Promise<ListResponse<Branch>> {
+    let results = [...this.data];
+
+    if (filters?.city) {
+      results = results.filter((b) => b.city === filters.city);
+    }
+    if (filters?.region) {
+      results = results.filter((b) => b.region === filters.region);
+    }
+    if (filters?.search) {
+      const search = filters.search.toLowerCase();
+      results = results.filter(
+        (b) =>
+          b.name.toLowerCase().includes(search) ||
+          b.code.toLowerCase().includes(search) ||
+          b.city.toLowerCase().includes(search)
+      );
+    }
+
+    const total = results.length;
+    const limit = filters?.limit || 10;
+    const offset = filters?.offset || 0;
+
+    const data = results.slice(offset, offset + limit);
+
+    return { data, total, limit, offset };
+  }
+
+  async getBranch(id: string): Promise<Branch> {
+    const branch = this.data.find((b) => b.id === id);
+    if (!branch) {
+      throw {
+        code: 'NOT_FOUND',
+        message: `Branch with id ${id} not found`,
+      };
+    }
+    return branch;
+  }
+
+  async createBranch(data: Omit<Branch, 'id' | 'createdAt'>): Promise<Branch> {
+    const branch: Branch = {
+      id: generateId(),
+      ...data,
+      createdAt: new Date().toISOString(),
+    };
+    this.data.push(branch);
+    return branch;
+  }
+
+  async updateBranch(id: string, data: Partial<Branch>): Promise<Branch> {
+    const index = this.data.findIndex((b) => b.id === id);
+    if (index === -1) {
+      throw {
+        code: 'NOT_FOUND',
+        message: `Branch with id ${id} not found`,
+      };
+    }
+    const updated = { ...this.data[index], ...data };
+    this.data[index] = updated;
+    return updated;
+  }
+
+  async deleteBranch(id: string): Promise<void> {
+    const index = this.data.findIndex((b) => b.id === id);
+    if (index === -1) {
+      throw {
+        code: 'NOT_FOUND',
+        message: `Branch with id ${id} not found`,
+      };
+    }
+    this.data.splice(index, 1);
+  }
+
+  async getBranchMetrics(branchId: string): Promise<BranchMetrics> {
+    const branch = await this.getBranch(branchId);
+    // Calculate metrics based on branch data
+    const attendance = Math.floor(Math.random() * 40 + 50); // 50-90%
+    const compliance = Math.floor(Math.random() * 40 + 40); // 40-80%
+
+    return {
+      branchId,
+      studentCount: branch.studentCount,
+      staffCount: branch.staffCount,
+      attendancePercentage: attendance,
+      complianceScore: compliance,
+    };
+  }
+
+  async compareBranches(branchIds: string[]): Promise<BranchMetricsComparison> {
+    const branches = await Promise.all(branchIds.map(async (id) => {
+      const branch = await this.getBranch(id);
+      const metrics = await this.getBranchMetrics(id);
+      return { id, name: branch.name, metrics };
+    }));
+
+    return { branches };
+  }
+
+  async bulkAddStudents(
+    branchId: string,
+    records: Array<Record<string, unknown>>
+  ): Promise<BulkAddResult> {
+    const branch = await this.getBranch(branchId);
+    const failedRows: BulkAddResult['failedRows'] = [];
+    let successCount = 0;
+
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      try {
+        // Simple validation: check for required fields
+        if (!record.name || !record.admissionNumber) {
+          throw new Error('Missing required fields: name, admissionNumber');
+        }
+        // Simulate successful add
+        successCount++;
+      } catch (error) {
+        failedRows?.push({
+          rowIndex: i,
+          record,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+
+    // Update branch student count
+    await this.updateBranch(branchId, {
+      ...branch,
+      studentCount: branch.studentCount + successCount,
+    });
+
+    return {
+      successCount,
+      failureCount: failedRows?.length ?? 0,
+      failedRows: failedRows?.length ? failedRows : undefined,
+    };
+  }
+
+  async bulkAddStaff(
+    branchId: string,
+    records: Array<Record<string, unknown>>
+  ): Promise<BulkAddResult> {
+    const branch = await this.getBranch(branchId);
+    const failedRows: BulkAddResult['failedRows'] = [];
+    let successCount = 0;
+
+    for (let i = 0; i < records.length; i++) {
+      const record = records[i];
+      try {
+        // Simple validation: check for required fields
+        if (!record.name || !record.email) {
+          throw new Error('Missing required fields: name, email');
+        }
+        // Simulate successful add
+        successCount++;
+      } catch (error) {
+        failedRows?.push({
+          rowIndex: i,
+          record,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+
+    // Update branch staff count
+    await this.updateBranch(branchId, {
+      ...branch,
+      staffCount: branch.staffCount + successCount,
+    });
+
+    return {
+      successCount,
+      failureCount: failedRows?.length ?? 0,
+      failedRows: failedRows?.length ? failedRows : undefined,
+    };
+  }
+}
+
+/**
  * Mock adapter that provides access to all service implementations
  */
 export class MockAdapter {
@@ -516,12 +713,14 @@ export class MockAdapter {
   classService: ClassServiceImpl;
   subjectService: SubjectServiceImpl;
   schoolService: SchoolServiceImpl;
+  groupService: GroupServiceImpl;
 
   students: Student[] = [];
   staff: Staff[] = [];
   classes: Class[] = [];
   subjects: Subject[] = [];
   schools: School[] = [];
+  branches: Branch[] = [];
 
   constructor() {
     this.initializeData();
@@ -530,17 +729,87 @@ export class MockAdapter {
     this.classService = new ClassServiceImpl(this.classes);
     this.subjectService = new SubjectServiceImpl(this.subjects);
     this.schoolService = new SchoolServiceImpl(this.schools);
+    this.groupService = new GroupServiceImpl(this.branches);
   }
 
   /**
    * Initialize with realistic mock data
    */
   private initializeData(): void {
+    this.initializeBranches();
     this.initializeSchools();
     this.initializeClasses();
     this.initializeSubjects();
     this.initializeStaff();
     this.initializeStudents();
+  }
+
+  /**
+   * Initialize branches
+   */
+  private initializeBranches(): void {
+    this.branches = [
+      {
+        id: 'branch-001',
+        orgId: 'org-001',
+        name: 'NYC-Main',
+        code: 'NYC-M',
+        city: 'New York',
+        region: 'Northeast',
+        principalId: 'staff_001',
+        studentCount: 450,
+        staffCount: 35,
+        createdAt: '2020-01-15T00:00:00Z',
+      },
+      {
+        id: 'branch-002',
+        orgId: 'org-001',
+        name: 'NYC-East',
+        code: 'NYC-E',
+        city: 'New York',
+        region: 'Northeast',
+        principalId: 'staff_002',
+        studentCount: 320,
+        staffCount: 28,
+        createdAt: '2021-06-10T00:00:00Z',
+      },
+      {
+        id: 'branch-003',
+        orgId: 'org-001',
+        name: 'NYC-West',
+        code: 'NYC-W',
+        city: 'New York',
+        region: 'Northeast',
+        principalId: 'staff_003',
+        studentCount: 380,
+        staffCount: 32,
+        createdAt: '2022-03-20T00:00:00Z',
+      },
+      {
+        id: 'branch-004',
+        orgId: 'org-001',
+        name: 'Boston-Central',
+        code: 'BOS-C',
+        city: 'Boston',
+        region: 'Northeast',
+        principalId: 'staff_004',
+        studentCount: 290,
+        staffCount: 25,
+        createdAt: '2022-09-01T00:00:00Z',
+      },
+      {
+        id: 'branch-005',
+        orgId: 'org-001',
+        name: 'Philadelphia-South',
+        code: 'PHI-S',
+        city: 'Philadelphia',
+        region: 'Northeast',
+        principalId: 'staff_005',
+        studentCount: 410,
+        staffCount: 36,
+        createdAt: '2023-01-10T00:00:00Z',
+      },
+    ];
   }
 
   /**
@@ -1070,5 +1339,9 @@ export class MockAdapter {
 
   getSchoolService(): ISchoolService {
     return this.schoolService;
+  }
+
+  getGroupService(): IGroupService {
+    return this.groupService;
   }
 }

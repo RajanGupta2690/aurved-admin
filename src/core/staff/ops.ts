@@ -1,6 +1,6 @@
 import { evaluate } from '../access/engine';
 import type { Membership, Persona, Place } from '../access/engine';
-import { allowedKeys, cellKey, institutionPermissionRows, permissionRows } from '../access/matrix';
+import { cellKey, institutionPermissionRows, permissionRows } from '../access/matrix';
 import { effectiveConfig, organizationFeatureConfig } from '../features/effective';
 import { resolveFeature } from '../features/resolve';
 import { escalationProblem, rolesOf } from '../org/accessOps';
@@ -598,10 +598,19 @@ export function createDelegation(snap: Snapshot, input: { instId: string; fromId
   const days = (new Date(`${input.to}T00:00:00Z`).getTime() - new Date(`${input.from}T00:00:00Z`).getTime()) / 86_400_000 + 1;
   if (days > 90) return fail('A delegation can last at most 90 days.');
   if (input.reason.trim().length < 3) return fail('Write a reason.');
-  // The giver can only hand over what they hold. Their own place is the institution.
-  const place = { orgId: inst.orgId, instId: inst.id, external: isExternal(inst) };
-  const missing = allowedKeys(input.permissions).find((key) => !evaluate(giver, snap.access.roles, key, place, todayOf(now)).allowed);
+  const place = institutionPlace(inst);
+  const manager = personaOf(snap, actor.id);
+  const config = effectiveConfig(snap.features, snap.orgs.organizations, inst);
+  const featureAvailable = (key: string) => resolveFeature(config, inst.profile, key.slice(0, key.lastIndexOf('.'))).available;
+  const has = (person: Persona, key: string) => featureAvailable(key) && evaluate(person, snap.access.roles, key, place, todayOf(now)).allowed;
+  if (!manager || !has(manager, 'staff.delegation.create') || (manager.id !== giver.id && !has(manager, 'staff.access.edit'))) {
+    return fail('You can delegate for yourself, or manage delegation for staff when you hold staff access management.');
+  }
+  const known = new Set(institutionPermissionRows().flatMap((row) => row.actions.map((action) => cellKey(row.featureKey, action))));
+  if (input.permissions.some((key) => !known.has(key))) return fail('Choose specific institution permissions.');
+  const missing = input.permissions.find((key) => !has(giver, key));
   if (missing) return fail(`${from.person.fullName} does not hold ${missing}, so cannot hand it over.`);
+  if (input.permissions.some((key) => !has(manager, key))) return fail('You can only delegate enabled permissions that you hold.');
   const id = nextId('dlg', snap.staff.delegations.map((item) => item.id));
   const delegation: Delegation = { id, instId: inst.id, fromId: from.id, toId: to.id, permissions: input.permissions, from: input.from, to: input.to, reason: input.reason.trim(), status: 'active' };
   const membership: Membership = { scope: { type: 'inst', id: inst.id }, roleIds: [], grants: input.permissions, validFrom: input.from, until: input.to, delegatedBy: from.person.fullName, delegationId: id };
@@ -612,6 +621,15 @@ export function createDelegation(snap: Snapshot, input: { instId: string; fromId
 export function endDelegation(snap: Snapshot, id: string, actor: Actor, now: string, reason: string): Res {
   const delegation = snap.staff.delegations.find((item) => item.id === id);
   if (!delegation || delegation.status !== 'active') return fail('This delegation is not active.');
+  const inst = instOf(snap, delegation.instId);
+  const manager = personaOf(snap, actor.id);
+  if (!inst || !manager) return fail('The institution or acting account is unavailable.');
+  const config = effectiveConfig(snap.features, snap.orgs.organizations, inst);
+  const has = (key: string) => evaluate(manager, snap.access.roles, key, institutionPlace(inst), todayOf(now)).allowed;
+  if (!resolveFeature(config, inst.profile, 'staff.delegation').available || !has('staff.delegation.archive')
+    || (memberOf(snap, delegation.fromId)?.accountId !== manager.id && !has('staff.access.edit'))) {
+    return fail('You cannot revoke this delegation.');
+  }
   if (reason.trim().length < 3) return fail('Write a reason.');
   return { ok: true, snap: closeDelegation(snap, delegation, 'revoked', actor, now, reason) };
 }

@@ -1,4 +1,5 @@
 import type { CollectionDef, ModuleGroup, RecordRow } from '../../core/records/types';
+import { parseGradeBands } from '../../core/education/gradeBands';
 import { f, flow, st } from './helpers';
 
 const institutions = ['college', 'university'] as const;
@@ -146,6 +147,26 @@ const certificates: CollectionDef = {
   printPublished: true,
 };
 
+const coachingCounselling: CollectionDef = {
+  module: 'coaching', key: 'coachingcounselling', screenId: 'COA-10', title: 'Counselling and follow-ups', singular: 'Counselling session',
+  description: 'Assign a counsellor, schedule a session and track any agreed follow-up.', titleField: 'date',
+  sensitive: 'Keep notes limited to agreed academic actions and follow-up arrangements.',
+  fields: [
+    f.ref('learner', 'Enrolment', coachingEnrolments.key, coachingEnrolments.titleField, { required: true, list: true, fixed: true }),
+    f.staff('counsellor', 'Counsellor', { required: true, list: true }),
+    f.date('date', 'Session date', { required: true, list: true }),
+    f.date('followup', 'Next follow-up', { list: true }),
+    f.long('actions', 'Agreed actions'),
+  ],
+  dependsOn: ['coaching.coachingenrolments'], dueField: 'followup',
+  statuses: [st('scheduled', 'Scheduled', 'info'), st('held', 'Held', 'success'), closed],
+  initialStatus: 'scheduled', transitions: { scheduled: ['held', 'closed'], held: ['closed'] },
+  rules: (data, ctx) => {
+    if (data.followup && String(data.followup) < String(data.date)) return 'The follow-up must be on or after the session date.';
+    return ctx.status === 'held' && String(data.date) > ctx.today ? 'Mark the session as held on or after the session date.' : null;
+  },
+};
+
 const collegeAdmissions: CollectionDef = {
   module: 'highereducation', key: 'higherapplications', screenId: 'HE-01', title: 'Higher education admissions', singular: 'Application',
   description: 'Manage applications, reviews, offers and enrolment decisions.', titleField: 'name',
@@ -209,27 +230,40 @@ const transcripts: CollectionDef = {
   fields: [f.text('number', 'Transcript reference', { required: true, unique: true, list: true, fixed: true }),
     f.ref('student', 'Student application', collegeAdmissions.key, collegeAdmissions.titleField, { required: true, list: true, fixed: true }),
     f.ref('semester', 'Semester', semesters.key, semesters.titleField, { required: true, list: true, fixed: true }),
-    f.num('credits', 'Registered credits', { computed: true, list: true }), f.num('gpa', 'Semester GPA', { computed: true, list: true })],
+    f.num('credits', 'Registered credits', { computed: true, list: true }), f.num('gpa', 'Semester GPA', { computed: true, list: true }),
+    f.num('scale', 'GPA scale', { computed: true }), f.long('breakdown', 'Course grades and credits', { computed: true })],
   printPublished: true,
   dependsOn: ['highereducation.higherresults'], ...publication,
   uniqueTogether: [{ keys: ['student', 'semester'], message: 'A transcript already exists for this student and semester.' }],
   rules: (data, ctx) => {
     const registrations = transcriptCourses(data, ctx);
     if (!registrations.length) return 'Approve at least one course registration for this semester.';
-    const results = ctx.related.higherresults?.filter((row) => row.status === 'published' && registrations.some((course) => course.id === row.data.registration)) ?? [];
-    if (results.length !== registrations.length) return 'Publish every registered course result before saving or issuing a transcript.';
-    return new Set(results.map((row) => row.data.maximum)).size > 1 ? 'The published grades use different scales. Reconcile the grades before issuing a transcript.' : null;
+    const grades = transcriptGrades(registrations, ctx);
+    if (grades.length !== registrations.length) return 'Publish every registered course result before saving or issuing a transcript.';
+    return new Set(grades.map(({ result }) => result.data.maximum)).size > 1 ? 'The published grades use different scales. Reconcile the grades before issuing a transcript.' : null;
   },
   derive: (data, ctx) => {
-    const courses = transcriptCourses(data, ctx);
-    const credits = courses.reduce((total, row) => total + Number(row.data.credits), 0);
-    const points = courses.reduce((total, row) => total + Number(row.data.credits) * Number(ctx.related.higherresults?.find((result) => result.status === 'published' && result.data.registration === row.id)?.data.points ?? 0), 0);
-    return credits ? { credits, gpa: Number((points / credits).toFixed(2)) } : {};
+    const grades = transcriptGrades(transcriptCourses(data, ctx), ctx);
+    const credits = grades.reduce((total, { course }) => total + Number(course.data.credits), 0);
+    const points = grades.reduce((total, { course, result }) => total + Number(course.data.credits) * Number(result.data.points), 0);
+    return credits ? {
+      credits, gpa: Number((points / credits).toFixed(2)), scale: Number(grades[0].result.data.maximum),
+      breakdown: grades.map(({ course, result }) => `${course.data.course} · ${course.data.credits} credits · ${result.data.grade} (${result.data.points} / ${result.data.maximum})`).join('\n'),
+    } : {};
   },
 };
 
 function transcriptCourses(data: Record<string, unknown>, ctx: Parameters<NonNullable<CollectionDef['rules']>>[1]) {
   return ctx.related.higherregistrations?.filter((row) => row.status === 'reviewed' && row.data.student === data.student && row.data.semester === data.semester) ?? [];
+}
+
+function transcriptGrades(courses: RecordRow[], ctx: Parameters<NonNullable<CollectionDef['rules']>>[1]) {
+  const published = new Map((ctx.related.higherresults ?? [])
+    .filter((row) => row.status === 'published').map((row) => [row.data.registration, row]));
+  return courses.flatMap((course) => {
+    const result = published.get(course.id);
+    return result ? [{ course, result }] : [];
+  });
 }
 
 const authorityReferences: CollectionDef = {
@@ -276,9 +310,12 @@ const gradingRules: CollectionDef = {
   fields: [f.ref('track', 'Academic track', academicTracks.key, academicTracks.titleField, { required: true, list: true, fixed: true }),
     f.text('version', 'Version', { required: true, list: true, fixed: true }), f.date('effective', 'Effective from', { required: true, list: true }),
     f.sel('scheme', 'Grading scheme', ['Marks', 'Grades', 'Competency', 'Credit and GPA'], { required: true, list: true }),
-    f.long('rules', 'Assessment and promotion rules', { required: true }), f.long('evidence', 'Review and sample calculations', { required: true })],
+    f.long('rules', 'Assessment and promotion rules', { required: true }), f.long('evidence', 'Review and sample calculations', { required: true }),
+    f.long('gradeBands', 'Percentage grade bands', { hint: 'Optional. Enter one minimum percentage and grade per line, for example 90 = A. Include a band starting at 0.' })],
   dependsOn: ['academicsetup.academictracks'], uniqueTogether: [{ keys: ['track', 'version'], message: 'This version is already recorded for the academic track.' }],
   statuses: [draft, reviewed, rejected, st('active', 'Approved for use', 'success', { needs: 'publish', final: true })], initialStatus: 'draft', transitions: { draft: ['reviewed'], reviewed: ['active', 'rejected'], rejected: ['draft'] },
+  rules: (data) => parseGradeBands(data.gradeBands) === null
+    ? 'Use distinct percentages from 0 to 100, one per line, and include a grade at 0.' : null,
 };
 
 const affiliations: CollectionDef = {
@@ -404,7 +441,7 @@ const centralRegistrations: CollectionDef = {
 export const UNIVERSITY_WORKFLOWS = [affiliations, programmeApprovals, examSubmissions, centralCalendar, centralRegistrations];
 export const EDUCATION_MODULES: ModuleGroup[] = [
   { key: 'coaching', label: 'Tuition and training', description: 'Enquiries, batches, enrolment, attendance, assessments and completion.', profiles: ['institute'], scope: 'inst', nav: 'Academics',
-    collections: [leads, batches, coachingEnrolments, coachingAttendance, instalments, tests, scores, trainingModules, certificates] },
+    collections: [leads, batches, coachingEnrolments, coachingAttendance, instalments, tests, scores, trainingModules, certificates, coachingCounselling] },
   { key: 'highereducation', label: 'Higher education', description: 'Admissions, semesters, registrations, course results and transcripts.', profiles: [...institutions], scope: 'inst', nav: 'Academics',
     collections: [collegeAdmissions, semesters, registrations, courseResults, transcripts, collegeTimetable, collegeAttendance] },
   { key: 'academicsetup', label: 'Academic rules and tracks', description: 'Academic tracks and source-backed rule versions.', profiles: 'all', scope: 'inst', nav: 'Academics', collections: [authorityReferences, academicTracks, gradingRules] },

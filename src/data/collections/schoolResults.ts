@@ -1,7 +1,9 @@
 import type { CollectionDef, ModuleGroup, RuleContext } from '../../core/records/types';
+import { parseGradeBands } from '../../core/education/gradeBands';
 import { f, st } from './helpers';
 
 const draft = st('draft', 'Draft', 'neutral');
+const submitted = st('submitted', 'Submitted for review', 'info', { locked: true });
 const reviewed = st('reviewed', 'Reviewed', 'brand', { needs: 'approve', locked: true });
 const published = st('published', 'Published', 'success', { needs: 'publish', final: true });
 const returned = st('returned', 'Returned', 'warning', { needs: 'reject', reason: true });
@@ -31,30 +33,32 @@ const assessments: CollectionDef = {
 
 const marks: CollectionDef = {
   module: 'schoolresults', key: 'schoolmarks', screenId: 'RES-02', title: 'Marks entry and review', singular: 'Mark entry',
-  description: 'Enter marks for students in this institution and review them before publication.', titleField: 'student',
+  description: 'Enter and submit marks for review before publication.', titleField: 'student',
   fields: [
     f.student('student', 'Student', { required: true, list: true, fixed: true }),
     f.ref('assessment', 'Assessment', assessments.key, assessments.titleField, { required: true, list: true, fixed: true }),
     f.num('score', 'Marks earned', { required: true, min: 0, list: true }), f.long('feedback', 'Teacher feedback'),
   ],
   dependsOn: ['schoolresults.schoolassessments', 'students.directory'],
-  statuses: resultStates, initialStatus: 'draft', transitions: resultTransitions,
+  statuses: [draft, submitted, reviewed, published, returned], initialStatus: 'draft',
+  transitions: { ...resultTransitions, draft: ['submitted', 'reviewed'], submitted: ['reviewed', 'returned'] },
   uniqueTogether: [{ keys: ['student', 'assessment'], message: 'This student already has a mark for the assessment.' }],
   rules: (data, ctx) => {
     const assessment = ctx.related.schoolassessments?.find((row) => row.id === data.assessment);
     if (!assessment || assessment.status === 'draft') return 'Open this assessment for marks entry first.';
-    if ((ctx.isNew || ctx.status === 'draft' || ctx.status === 'returned') && assessment.status === 'closed') return 'Marks entry is closed for this assessment.';
+    if ((ctx.isNew || ctx.status === 'draft' || ctx.status === 'submitted' || ctx.status === 'returned') && assessment.status === 'closed') return 'Marks entry is closed for this assessment.';
     return Number(data.score) > Number(assessment.data.maximum) ? 'The score exceeds the maximum marks.' : null;
   },
 };
 
 const termReports: CollectionDef = {
   module: 'schoolresults', key: 'schoolreports', screenId: 'RES-03', title: 'Term report cards', singular: 'Term report',
-  description: 'Build a term score summary from published marks and record the reviewed grade and teacher remarks.', titleField: 'student',
+  description: 'Build a term score summary from published marks and the approved grading rules.', titleField: 'student',
   fields: [
     f.student('student', 'Student', { required: true, list: true, fixed: true }), f.text('term', 'Academic term', { required: true, list: true, fixed: true }),
     f.ref('rules', 'Academic rule version', 'academicrules', 'version', { required: true, list: true, fixed: true }),
-    f.text('grade', 'Reviewed overall grade', { required: true, list: true }), f.long('remarks', 'Teacher remarks'),
+    f.text('grade', 'Reviewed grade', { hint: 'Enter a grade when the rule version has no percentage grade bands.' }), f.long('remarks', 'Teacher remarks'),
+    f.text('overallGrade', 'Overall grade', { computed: true, list: true }),
     f.num('count', 'Assessments with published marks', { computed: true, list: true }),
     f.num('earned', 'Total marks earned', { computed: true }), f.num('maximum', 'Total maximum marks', { computed: true }),
     f.long('breakdown', 'Assessment breakdown', { computed: true }),
@@ -63,7 +67,10 @@ const termReports: CollectionDef = {
   dependsOn: ['schoolresults.schoolmarks'], statuses: resultStates, initialStatus: 'draft', transitions: resultTransitions,
   uniqueTogether: [{ keys: ['student', 'term', 'rules'], message: 'A term report already exists for this student and rule version.' }],
   rules: (data, ctx) => {
-    if (ctx.related.academicrules?.find((row) => row.id === data.rules)?.status !== 'active') return 'Choose an approved academic rule version.';
+    const rules = ctx.related.academicrules?.find((row) => row.id === data.rules);
+    if (rules?.status !== 'active') return 'Choose an approved academic rule version.';
+    const bands = parseGradeBands(rules.data.gradeBands);
+    if (!bands?.length && !String(data.grade ?? '').trim()) return 'Enter a reviewed grade or choose a rule version with percentage grade bands.';
     const grades = termGrades(data, ctx);
     if (!grades.length) return 'Publish at least one assessment mark for the selected term and rule version first.';
     return ctx.status === 'published' && grades.some((entry) => entry.assessment.status !== 'closed')
@@ -71,13 +78,19 @@ const termReports: CollectionDef = {
   },
   derive: (data, ctx) => {
     const grades = termGrades(data, ctx);
+    const earned = grades.reduce((sum, entry) => sum + Number(entry.mark.data.score), 0);
+    const maximum = grades.reduce((sum, entry) => sum + Number(entry.assessment.data.maximum), 0);
+    const rules = ctx.related.academicrules?.find((row) => row.id === data.rules);
+    const band = parseGradeBands(rules?.data.gradeBands)?.find(({ minimum }) => maximum > 0 && (100 * earned) / maximum >= minimum);
     return {
       count: grades.length,
-      earned: grades.reduce((sum, entry) => sum + Number(entry.mark.data.score), 0),
-      maximum: grades.reduce((sum, entry) => sum + Number(entry.assessment.data.maximum), 0),
+      earned,
+      maximum,
+      overallGrade: band?.grade ?? data.grade,
       breakdown: grades.map(({ mark, assessment }) => `${assessment.data.subject} · ${assessment.data.name} — ${mark.data.score} / ${assessment.data.maximum}`).join('\n'),
     };
   },
+  project: (rows) => rows.map((row) => row.data.overallGrade || !row.data.grade ? row : { ...row, data: { ...row.data, overallGrade: row.data.grade } }),
 };
 
 function termGrades(data: Record<string, unknown>, ctx: RuleContext) {

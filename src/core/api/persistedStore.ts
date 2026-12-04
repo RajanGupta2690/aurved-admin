@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { clearSampleDocuments } from './sampleDocuments';
 
 /**
  * Demo storage. Every store keeps its value in memory and saves it to localStorage.
@@ -64,6 +65,13 @@ export function createStore<T>(name: string, seed: () => T, isValid?: (value: un
       save();
     },
   };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => {
+      if (event.storageArea !== window.localStorage || (event.key !== key && event.key !== null)) return;
+      current = load();
+      listeners.forEach((listener) => listener());
+    });
+  }
   registry.push(store as Store<unknown>);
   return store;
 }
@@ -93,13 +101,13 @@ export function createInstitutionStore<T>(name: string, sampleId: string, seed: 
 
 /** Puts every demo store back to its seed. */
 export function resetAllDemoData() {
-  registry.forEach((store) => store.reset());
-  // Also clear saved data of other versions and the older family store.
   try {
     Object.keys(localStorage)
-      .filter((key) => key.startsWith('aurved.demo.') && !key.startsWith(PREFIX))
+      .filter((key) => key.startsWith('aurved.demo.'))
       .forEach((key) => localStorage.removeItem(key));
   } catch {
-    // ignore
+    // The in-memory stores still reset when browser storage is unavailable.
   }
+  registry.forEach((store) => store.reset());
+  clearSampleDocuments();
 }

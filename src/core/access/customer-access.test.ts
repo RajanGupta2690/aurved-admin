@@ -4,7 +4,7 @@ import { snapshot } from '../api/worldStore';
 import { effectiveConfig, organizationFeatureConfig } from '../features/effective';
 import { explainFeature, resolveFeature } from '../features/resolve';
 import { revertConfig, saveRole, setLocalFeature, setRoleArchived } from '../org/accessOps';
-import { exitStaff, setStaffGrants, setStaffOrganizationRoles, setStaffRoles } from '../staff/ops';
+import { createDelegation, endDelegation, exitStaff, setStaffGrants, setStaffOrganizationRoles, setStaffRoles } from '../staff/ops';
 import { evaluate } from './engine';
 
 const now = '2026-11-27T09:00:00Z';
@@ -59,6 +59,24 @@ describe('institution staff permissions', () => {
     expect(setStaffGrants(restricted, teacher.id, ['finance.fees.view'], [], manager, now).ok).toBe(false);
     expect(setStaffRoles(restricted, teacher.id, ['accountant'], manager, now).ok).toBe(false);
     expect(setStaffGrants(state, teacher.id, ['finance.fees.view'], [], administrator, now).ok).toBe(true);
+  });
+
+  it('requires delegation authority and blocks unavailable or wildcard permissions', () => {
+    const state = snapshot();
+    const teacher = state.staff.members.find((member) => member.accountId === 'p-sunrise-teacher')!;
+    const principal = state.staff.members.find((member) => member.accountId === 'p-sunrise-principal')!;
+    const input = {
+      instId: 'inst-sunrise', fromId: principal.id, toId: teacher.id, permissions: ['inbox.tasks.approve'],
+      from: '2026-11-27', to: '2026-12-01', reason: 'Cover during leave',
+    };
+    const teacherActor = { id: teacher.accountId!, name: teacher.person.fullName };
+    expect(createDelegation(state, input, teacherActor, now).ok).toBe(false);
+    expect(createDelegation(state, { ...input, permissions: ['*'] }, administrator, now).ok).toBe(false);
+    const delegated = createDelegation(state, input, administrator, now);
+    if (!delegated.ok) throw new Error(delegated.error);
+    const id = delegated.snap.staff.delegations.at(-1)!.id;
+    expect(endDelegation(delegated.snap, id, teacherActor, now, 'Cover ended').ok).toBe(false);
+    expect(endDelegation(delegated.snap, id, administrator, now, 'Cover ended').ok).toBe(true);
   });
 
   it('keeps a role created in one branch out of another branch', () => {

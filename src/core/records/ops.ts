@@ -144,6 +144,8 @@ export function mayDo(snap: Snapshot, actorId: string, def: CollectionDef, actio
   const module = moduleOfCollection(def.key);
   const org = snap.orgs.organizations.find((item) => item.id === scopeId);
   if (!module || (module.scope === 'inst' ? !inst : !org || (module.orgTypes && !module.orgTypes.includes(org.type)))) return false;
+  const workspace = inst ?? snap.orgs.institutions.find((item) => item.orgId === scopeId && item.profile === 'university' && item.onboardingApplicationId);
+  if (action !== 'view' && workspace?.platformStatus) return false;
   const config = inst ? effectiveConfig(snap.features, snap.orgs.organizations, inst) : organizationFeatureConfig(snap.features, scopeId);
   if (!resolveFeature(config, inst?.profile ?? null, featureKeyOf(def)).available) return false;
   const place = inst ? { orgId: inst.orgId, instId: inst.id, external: isExternal(inst) } : { orgId: scopeId };
@@ -155,7 +157,7 @@ const labelOf = (def: CollectionDef, data: Record<string, unknown>) => String(da
 function mayAtInstitution(snap: Snapshot, actorId: string, permission: string, instId: unknown, now: string): boolean {
   const inst = snap.orgs.institutions.find((item) => item.id === instId);
   const person = snap.access.personas.find((item) => item.id === actorId);
-  if (!inst || !person) return false;
+  if (!inst || !person || inst.platformStatus) return false;
   const feature = permission.slice(0, permission.lastIndexOf('.'));
   const config = effectiveConfig(snap.features, snap.orgs.organizations, inst);
   return resolveFeature(config, inst.profile, feature).available
@@ -246,7 +248,13 @@ export function setArchived(snap: Snapshot, def: CollectionDef, recordId: string
   const next: RecordRow = { ...row, archived, updatedAt: now, history: [...row.history, { at: now, by: actor.name, summary: archived ? 'Archived.' : 'Restored.', reason: reason?.trim() || undefined }] };
   const inst = snap.orgs.institutions.find((item) => item.id === row.scopeId);
   const base = put(snap, def, next);
-  return { ok: true, snap: inst ? record(base, { orgId: inst.orgId, instId: inst.id, kind: 'record', summary: `${archived ? 'Archived' : 'Restored'} a ${def.singular.toLowerCase()}: ${labelOf(def, row.data)}.`, reason }, actor, now) : base };
+  const action = archived ? 'Archived' : 'Restored';
+  const summary = `${action} a ${def.singular.toLowerCase()}: ${labelOf(def, row.data)}.`;
+  const note = reason?.trim() || undefined;
+  const audited = def.auditChanges
+    ? auditRecord(base, def, next, action, summary, actor, now, note)
+    : inst ? record(base, { orgId: inst.orgId, instId: inst.id, kind: 'record', summary, reason: note }, actor, now) : base;
+  return { ok: true, snap: audited };
 }
 
 // ---------- reading

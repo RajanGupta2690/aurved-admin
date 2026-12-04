@@ -1,0 +1,45 @@
+{
+  "id": "FEAT-001",
+  "type": "feat",
+  "description": "Group Management & Bulk Operations: GroupService interface + mock adapter, 3 screens (GroupDashboard, BranchManagement, BulkAddStudentsStaff), mock branch/group data, Zod validation schemas. Foundation for all Phase 5 features; establishes service architecture pattern and org-scoped routing.",
+  "status": "pending",
+  "steps": [
+    "Create IGroupService interface in src/core/services/group.ts with methods: listBranches, getBranch, createBranch, updateBranch, deleteBranch, getBranchMetrics, compareBranches, bulkAddStudents, bulkAddStaff. Include Branch and BranchMetrics types.",
+    "Extend src/core/services/mock-adapter.ts with GroupServiceImpl class. Implement all interface methods using in-memory arrays with filter/search/pagination logic. Include branch metrics aggregation (student/staff counts, attendance %).",
+    "Create mock branch data in src/data/demo/groupData.ts: 3-5 branches per org (e.g., NYC-Main, NYC-East, NYC-West) with realistic metrics (60% attendance, 45% compliance score, principals assigned). Generate deterministic IDs (not random).",
+    "Add Zod schemas to src/schemas/phase5.ts: BranchSchema (name, code, city, region, principalId validation), StudentCSVSchema (admission number, name, DOB, email, phone format), StaffCSVSchema (name, designation, email, phone format).",
+    "Create src/features/organization/types/group.ts with Branch, BranchMetrics, BranchMetricsComparison types.",
+    "Create src/features/organization/components/BranchCard.tsx: Displays branch summary (name, city, student/staff counts, compliance score). Clickable, keyboard navigable. Uses design tokens (beige bg, copper accents). Include ARIA labels.",
+    "Create src/features/organization/pages/GroupDashboardPage.tsx: Header with org metrics (branch count, total students/staff KPIs). Comparison grid: branch name | students | staff | attendance % | compliance score. Bar chart (students by branch), line chart (attendance trend 30 days), pie chart (compliance breakdown). Filter by city/region. Drill-in to BranchManagement on click. Responsive layout.",
+    "Create src/features/organization/pages/BranchManagementPage.tsx: Table with sortable columns (name, code, city, region, principal, students, staff). Filter by city, region, principal. Add branch button opens modal form (Branch name, code auto-generate or manual, city/region dropdowns, principal search, capacity). Edit row or Edit button opens edit modal. Delete button with confirmation showing impact. Multi-select with Delete Selected. Toast on success/error. Mobile: table → card layout.",
+    "Create src/features/organization/pages/BulkAddStudentsStaffPage.tsx: Tabs for Students | Staff. Drag-drop file upload area. Parse CSV, validate rows with Zod. Show preview (first 10 rows, status badges: green valid, red invalid with error reason). Select destination branch dropdown. Import button creates records, shows toast with success count and failed row details. Download CSV template link. Error rows downloadable.",
+    "Create src/features/organization/hooks/useGroupManagement.ts: Manage branch list state, CRUD operations (create, update, delete with optimistic UI), multi-select state, deletion with confirm modal.",
+    "Create src/features/organization/components/BranchEditModal.tsx: Form modal for adding/editing branch. Validate with BranchSchema. Required field indicators (*). Error messages inline. Principal search field (async lookup). Submit/cancel buttons. Keyboard trap, focus management.",
+    "Create src/features/organization/components/BulkUploadDialog.tsx: Reusable component for file upload + preview. Accepts Zod schema, validates rows, displays preview with status. Emits onImport with validated data array. Keyboard navigable file input.",
+    "Register 3 screens in src/core/routing/registry.ts: group-dashboard (M12-01, path: 'groups', org scope, GroupDashboard icon, feature: 'org.groups'), branch-management (M12-02, path: 'branches', org scope, MapPin icon, feature: 'org.branches'), bulk-add (M12-03, path: 'bulk-add', org scope, UserPlus icon, feature: 'org.bulkadd'). All lazy-loaded.",
+    "Add Phase 5 strings to src/strings/en.ts under phase5.group and phase5.bulk namespaces: dashboard, branches, addBranch, branchMetrics, comparison, bulkAdd, uploadCSV, dragDrop, preview, import, recordsImported function.",
+    "Create unit tests in src/features/organization/__tests__/: GroupServiceImpl.test.ts (test list filtering, metrics calculation, bulk add with errors), useGroupManagement.test.ts (test CRUD state, delete confirm, multi-select), BranchManagement.test.tsx (test table render, edit modal, delete with confirmation, sorting, filtering, bulk delete), BulkAddStudentsStaff.test.tsx (test CSV parsing, validation display, import action).",
+    "Build and verify: npm run build (no TypeScript errors), npm run lint (oxlint clean), npx vitest run src/features/organization (all tests pass). Manual: Dev server displays all 3 screens, keyboard navigation works, focus color copper visible, mobile responsive (375px)."
+  ],
+  "acceptance_criteria": [
+    "GroupService interface fully typed, mock adapter implements all methods",
+    "Branch CRUD operations work in BranchManagement (add, edit, delete, multi-select)",
+    "Bulk CSV upload parses, validates, and creates records (success/failure tracking)",
+    "GroupDashboard displays aggregated metrics and charts render without errors",
+    "All 3 screens keyboard navigable (Tab, Arrow, Enter), focus indicators visible",
+    "Design tokens applied (beige #f7f2ea, copper #a05a3c, focus outline 2px)",
+    "All text from strings/en.ts (no hardcoded strings)",
+    "Mobile responsive (tested 375px viewport)",
+    "Unit tests pass (GroupService, components, hooks)",
+    "Build succeeds, no TypeScript errors"
+  ],
+  "verification": [
+    "npm run build (succeeds, no errors)",
+    "npx vitest run src/features/organization/ (all tests pass)",
+    "npm run lint (oxlint clean)",
+    "npm run dev (dev server starts, 3 screens load at /org/:orgId/groups, /org/:orgId/branches, /org/:orgId/bulk-add)",
+    "Manual browser testing: Tab through tables, drill-in to details, fill forms, upload CSV, verify focus color copper on all interactive elements"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}

@@ -1,0 +1,7 @@
+{
+  "task_id": "task-phase-5-group-transfer-compliance",
+  "task_description": "Phase 5: Implement 8 screens for group-level management, student transfer workflow, and compliance tracking across multiple branches of an organization",
+  "status": "pending",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
+  "blocked_reason": null
+}
