@@ -1,0 +1,1 @@
+import{I as e,ln as t}from"./src-D7RLyj-V.js";import{t as n}from"./recordId-CTDMTVF9.js";var r=t(`platform-audit`,()=>[]);function i(t,i,a,o,s=e.name){let c={id:n(),at:new Date().toISOString(),area:t,subject:i,action:a,actor:s,reason:o};r.set(e=>[c,...e])}export{r as n,i as t};

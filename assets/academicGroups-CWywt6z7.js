@@ -1,0 +1,1 @@
+import{Pt as e,dn as t}from"./src-D7RLyj-V.js";import{a as n}from"./stores-CDirwJ8M.js";import{I as r,L as i}from"./institution-D3X-XPon.js";function a(){let a=r(),{path:o}=i(),s=t(n),c=e(a,s);return{...c,setupPath:o(c.setup)}}export{a as t};

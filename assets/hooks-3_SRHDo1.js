@@ -1,0 +1,1 @@
+import{Z as e,dn as t}from"./src-D7RLyj-V.js";import{n}from"./stores-CDirwJ8M.js";import{L as r}from"./institution-D3X-XPon.js";function i(i){let{organizations:a}=r(),o=t(n);return i?e(o,a,i):null}function a(){return t(n)}export{a as n,i as t};

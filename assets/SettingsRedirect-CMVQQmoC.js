@@ -1,0 +1,1 @@
+import{a as e,f as t,t as n}from"./jsx-runtime-DtS6T3Et.js";import{L as r}from"./institution-D3X-XPon.js";var i=n();function a(){let{path:n}=r(),{search:a,hash:o}=t();return(0,i.jsx)(e,{to:{pathname:n(`institution`),search:a,hash:o},replace:!0})}export{a as default};

@@ -1,0 +1,1 @@
+import e from"./InstitutionDirectoryPage-C-f-g-PB.js";import{t}from"./jsx-runtime-DtS6T3Et.js";var n=t();function r(){return(0,n.jsx)(e,{branches:!0})}export{r as default};
